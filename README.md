@@ -23,3 +23,5 @@ Reviews are saved on the device (the last 100). Several games can be reviewed in
 Speed: reviews and mistake checks run several engines side by side, each taking the next position or game (`crew.js`): all cores but one, half, or one, as chosen on the page; at most three full engines, because of memory.
 
 Games, reviews and usernames stay on the device: this repository holds only the app. It used to live inside [my-news](https://github.com/LShen67/my-news) at `/my-news/chess/`; it has its own address because a browser won't offer to install an app that sits inside another installed app's address range. Licences: `LICENSES.md`.
+
+Sync between devices (`sync.js`) is optional. Each device holds a GitHub key that can reach only one private repository, `li-chess-data`; the key stays in the browser's own storage and passes between devices by QR code (`vendor/qrcode.js`), in the part of the link that browsers don't send to a server. Progress is merged, never overwritten: the best stars, the deepest review and every caught monster win. Nothing personal belongs in this public repository.

@@ -3,6 +3,8 @@
 import { Chess } from './vendor/chess.js';
 import { initReview } from './review.js';
 import { initHunt } from './hunt.js';
+import { initSync, mergeProgress, KEY_PAGE } from './sync.js';
+import qrcode from './vendor/qrcode.js';
 import { crewSize, cores, share } from './crew.js';
 import { playerGames, NeedsSignIn, signIn, signOut, finishSignIn, signedIn, signedInAs } from './lichess.js';
 
@@ -31,10 +33,13 @@ const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'mon
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
+const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters']);   // what sync shares: not the tab, the sound or the engine
+let sync = null, quiet = false;   // quiet: this change came from sync itself
+const changed = (k) => { if (sync && !quiet && SHARED.has(k)) sync.soon(); };
 const keyFor = (k, id = WHO) => (PERSONAL.has(k) && id ? k + '@' + id : k);
 const store = {
-  get(k, d) { k = keyFor(k); try { const v = localStorage.getItem('chesscoach.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { k = keyFor(k); try { localStorage.setItem('chesscoach.' + k, JSON.stringify(v)); } catch (e) { /* full or private mode */ } },
+  get(k, d, id = WHO) { k = keyFor(k, id); try { const v = localStorage.getItem('chesscoach.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v, id = WHO) { changed(k); k = keyFor(k, id); try { localStorage.setItem('chesscoach.' + k, JSON.stringify(v)); } catch (e) { /* full or private mode */ } },
 };
 // Games can be thousands of records, so they go in IndexedDB (falls back to memory)
 const idb = (() => {
@@ -53,7 +58,7 @@ const idb = (() => {
       t.onerror = () => rej(t.error);
     });
   };
-  return { get: (k) => run('readonly', (s) => s.get(keyFor(k))).catch(() => null), set: (k, v) => run('readwrite', (s) => s.put(v, keyFor(k))).catch(() => null),
+  return { get: (k, id = WHO) => run('readonly', (s) => s.get(keyFor(k, id))).catch(() => null), set: (k, v, id = WHO) => { changed(k); return run('readwrite', (s) => s.put(v, keyFor(k, id))).catch(() => null); },
     drop: (keys) => run('readwrite', (s) => { for (const k of keys) s.delete(k); }).catch(() => null) };
 })();
 
@@ -134,7 +139,17 @@ function normLichess(g, user) {
 // Only rapid and classical games are used: blitz, bullet and correspondence are left out before counting, so "last 10" is
 // ten games that were thought about. (Chess.com has no classical: its longer games are filed under rapid.)
 const SPEEDS = ['rapid', 'classical'];
-async function loadChessCom(user, max, progress) {
+// "Last 50" is a number of games; "m3" is the last three months, however many that is
+function wanted(choice) {
+  const m = /^m(\d+)$/.exec(choice);
+  if (!m) return { max: +choice || 300, since: 0, words: '' };
+  const d = new Date(), date = d.getDate();
+  d.setHours(0, 0, 0, 0);
+  d.setMonth(d.getMonth() - m[1]);
+  if (d.getDate() !== date) d.setDate(0);   // 31 May less three months is the end of February, not early March
+  return { max: Infinity, since: d.getTime(), words: ' in the last ' + m[1] + ' months' };
+}
+async function loadChessCom(user, { max, since }, progress) {
   const base = 'https://api.chess.com/pub/player/' + encodeURIComponent(user.toLowerCase());
   const r = await fetch(base + '/games/archives');
   if (r.status === 404) throw new Error('Chess.com has no player called "' + user + '"');
@@ -142,12 +157,14 @@ async function loadChessCom(user, max, progress) {
   const months = (await r.json()).archives || [];
   const out = [];
   for (let i = months.length - 1; i >= 0 && out.length < max; i--) {   // newest month first, one request at a time
+    const [y, mo] = months[i].split('/').slice(-2).map(Number);
+    if (Date.UTC(y, mo, 2) < since) break;   // that month ended before the time asked for (a day's grace for time zones)
     progress('Chess.com: ' + months[i].slice(-7).replace('/', '-') + ' (' + out.length + ' games so far)');
     const m = await fetch(months[i]);
     if (!m.ok) continue;
     const games = ((await m.json()).games || []).sort((a, b) => b.end_time - a.end_time);
     for (const g of games) {
-      if (!SPEEDS.includes(g.time_class)) continue;
+      if (!SPEEDS.includes(g.time_class) || g.end_time * 1000 < since) continue;
       const n = normChessCom(g, user);
       if (n) out.push(n);
       if (out.length >= max) break;
@@ -156,8 +173,8 @@ async function loadChessCom(user, max, progress) {
   return out;
 }
 
-async function loadLichess(user, max, progress) {
-  const r = await playerGames(user, max, SPEEDS);
+async function loadLichess(user, want, progress) {
+  const r = await playerGames(user, want, SPEEDS);
   const out = [], reader = r.body.getReader(), dec = new TextDecoder();
   let buf = '';
   const take = (line) => { if (line.trim()) { const n = normLichess(JSON.parse(line), user); if (n) out.push(n); } };
@@ -508,7 +525,7 @@ async function analyseRecent(next) {   // next: the latest so many that haven't 
 /* ---------------- Puzzles from your own games ---------------- */
 
 let PUZZLES = [], pIndex = 0, pState = null, checker = null;
-const SOLVED = store.get('solved', {});
+const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {});
 function buildPuzzles() {
   const out = [];
   for (const g of GAMES) {
@@ -640,7 +657,7 @@ let review = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null;
 try {
-  hunt = initHunt({ $, esc, store, boardHtml, judge, before: moveBefore, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
+  hunt = initHunt({ $, esc, store, boardHtml, judge, before: moveBefore, caught: MONSTERS, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }
@@ -661,9 +678,9 @@ const accounts = (text) => { const seen = new Set(); return String(text || '').s
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 async function loadGames() {
   for (const id of ['cc', 'li']) $(id).value = accounts($(id).value).join(', ');
-  const cc = $('cc').value.trim(), li = $('li').value.trim(), max = +$('max').value;
+  const cc = $('cc').value.trim(), li = $('li').value.trim(), max = $('max').value, want = wanted(max);
   if (!cc && !li) { $('loadStatus').textContent = 'Type at least one username.'; return; }
-  store.set('user', { cc, li, max });
+  store.set('user', { cc, li, max, at: Date.now() });
   $('load').disabled = true;
   const say2 = (t) => { $('loadStatus').textContent = t; };
   $('liSign').hidden = true;
@@ -672,13 +689,13 @@ async function loadGames() {
   const jobs = [...accounts(cc).map((u) => ['Chess.com', loadChessCom, u]), ...accounts(li).map((u) => ['Lichess', loadLichess, u])];
   for (const [name, fn, user] of jobs) {   // one at a time, as both sites ask
     try {
-      const list = await fn(user, max, say2);
+      const list = await fn(user, want, say2);
       for (const g of list) g.me = user;
       got.push(...list);
       fresh += list.length;
     } catch (e) {
       // one account failing must not lose what it gave last time
-      if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && SPEEDS.includes(g.speed)));
+      if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && SPEEDS.includes(g.speed) && g.date >= want.since));
       if (e instanceof NeedsSignIn) { $('liSign').hidden = false; account(); }
       // a network or security block (no answer at all) shows up as a TypeError from fetch
       const why = e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message;
@@ -686,12 +703,12 @@ async function loadGames() {
     }
   }
   $('load').disabled = false;
-  if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games found.'); return; }
+  if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games found' + want.words + '.'); return; }
   const ids = new Set();   // a game between two of the player's own accounts comes twice: keep one
-  GAMES = got.sort((a, b) => b.date - a.date).filter((g) => !ids.has(g.id) && ids.add(g.id)).slice(0, max);   // the latest across all accounts
+  GAMES = got.sort((a, b) => b.date - a.date).filter((g) => !ids.has(g.id) && ids.add(g.id)).slice(0, want.max);   // the latest across all accounts
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear what is saved here when space runs low
   await idb.set('games', { games: GAMES, at: Date.now(), cc, li });
-  say2('Loaded ' + many(GAMES.length) + ' just now.' + (problems.length ? ' ' + problems.join('. ') + '.' + (got.length > fresh ? ' Games from last time are still here.' : '') : ''));
+  say2('Loaded ' + many(GAMES.length) + want.words + ' just now.' + (problems.length ? ' ' + problems.join('. ') + '.' + (got.length > fresh ? ' Games from last time are still here.' : '') : ''));
   if (!problems.length) showSetup(false, summary(Date.now()));
   showAll();
 }
@@ -714,7 +731,12 @@ const savePeople = () => { try { localStorage.setItem('chesscoach.players', JSON
 const busy = () => running || (review && review.busy());
 function drawPeople() {
   $('players').innerHTML = people.list.map((p) => '<button type="button" class="player' + (p.id === people.now ? ' on' : '') + '" data-player="' + esc(p.id) + '" aria-pressed="' + (p.id === people.now) + '">' + esc(p.name) + '</button>').join('') +
-    '<button type="button" class="player add" data-do="add">+ Add player</button><button type="button" class="player add" data-do="rename">Rename</button>' + (people.list.length > 1 ? '<button type="button" class="player add" data-do="remove">Remove</button>' : '');
+    '<button type="button" class="player add" data-do="add">+ Add player</button><button type="button" class="player add" data-do="rename">Rename</button>' + (people.list.length > 1 ? '<button type="button" class="player add" data-do="remove">Remove</button>' : '') + '<button type="button" class="player add" data-do="sync">' + (sync && sync.on() ? 'Synced ✓' : 'Sync devices') + '</button>';
+}
+async function wipe(id) {
+  const keys = [...PERSONAL].map((k) => keyFor(k, id));
+  for (const k of keys) try { localStorage.removeItem('chesscoach.' + k); } catch (err) { /* nothing stored */ }
+  await idb.drop(keys);
 }
 const cleanName = (t) => String(t || '').trim().slice(0, 24);
 function switchTo(id) {   // reopen as the other player: everything on the page then belongs to them
@@ -732,23 +754,120 @@ $('players').onclick = async (e) => {
     const name = cleanName(prompt('Name of the new player:', ''));
     if (!name || (busy() && !confirm('Games are still being checked. Add a player and stop? What is finished stays saved.'))) return;
     const id = 'p' + Date.now().toString(36);
-    people.list.push({ id, name });
+    people.list.push({ id, name, sid: id + Math.random().toString(36).slice(2, 8), nameAt: Date.now() });
     people.now = id;
     savePeople();
     location.reload();
   } else if (what === 'rename') {
     const name = cleanName(prompt('Name for this player:', me.name));
-    if (name) { me.name = name; savePeople(); drawPeople(); }
+    if (name) { me.name = name; me.nameAt = Date.now(); savePeople(); drawPeople(); if (sync.on()) sync.soon(0); }
+  } else if (what === 'sync') {
+    $('syncCard').hidden = !$('syncCard').hidden;
+    drawSync();
   } else if (what === 'remove') {
-    if (!confirm('Remove ' + me.name + ' from this device, with their loaded games, checked mistakes, solved puzzles and saved reviews? This can\'t be undone. Their Lichess and Chess.com accounts are not affected.')) return;
-    const keys = [...PERSONAL].map((k) => keyFor(k, me.id));
-    for (const k of keys) try { localStorage.removeItem('chesscoach.' + k); } catch (err) { /* nothing stored */ }
-    await idb.drop(keys);
+    if (!confirm('Remove ' + me.name + (sync.on() ? ' from ALL your synced devices,' : ' from this device,') + ' with their loaded games, checked mistakes, solved puzzles and saved reviews? This can\'t be undone. Their Lichess and Chess.com accounts are not affected.')) return;
+    if (sync.on() && me.sid) people.gone = [...(people.gone || []), me.sid];
+    await wipe(me.id);
     people.list = people.list.filter((p) => p !== me);
     people.now = people.list[0].id;
     savePeople();
     location.reload();
   }
+};
+
+/* ---------------- Sync between devices (sync.js) ---------------- */
+
+const newSid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const blank = async (p) => !store.get('user', null, p.id) && !Object.keys(store.get('monsters', {}, p.id) || {}).length && !(await idb.get('games', p.id)) && !(await idb.get('reviews', p.id));
+let moved = false;
+sync = initSync({
+  show: () => { drawPeople(); drawSync(); },
+  moved: () => moved,
+  adopt: (was, is) => { const p = people.list.find((x) => x.sid === was); if (p) p.sid = is; },
+  everyone: () => people.list.map(({ id, sid }) => ({ id, sid })),
+  // Who plays here. On a device joining the others, an unused "Player 1" steps aside for the people already there.
+  async people(joining) {
+    if (joining) {
+      const used = [];
+      for (const p of people.list) if (!(await blank(p) && /^Player 1$/.test(p.name))) used.push(p);
+      people.spare = used.length ? null : people.list[0].id;
+      return { gone: people.gone || [], list: used.map((p) => ({ sid: p.sid || (p.sid = newSid()), name: p.name, nameAt: p.nameAt || 0 })) };
+    }
+    for (const p of people.list) if (!p.sid) p.sid = newSid();
+    savePeople();
+    return { gone: people.gone || [], list: people.list.map((p) => ({ sid: p.sid, name: p.name, nameAt: p.nameAt || 0 })).sort((x, y) => (x.sid < y.sid ? -1 : 1)) };
+  },
+  async setPeople(all) {
+    people.gone = all.gone;
+    for (const r of all.list) {
+      const mine = people.list.find((p) => p.sid === r.sid);
+      if (mine) { mine.name = r.name; mine.nameAt = r.nameAt; } else people.list.push({ id: 'p' + Math.random().toString(36).slice(2, 10), sid: r.sid, name: r.name, nameAt: r.nameAt });
+    }
+    for (const p of people.list.slice()) {
+      if (all.gone.includes(p.sid) || (people.spare === p.id && all.list.length)) { people.list = people.list.filter((x) => x !== p); await wipe(p.id); }
+    }
+    delete people.spare;
+    if (!people.list.length) people.list.push({ id: 'p' + Math.random().toString(36).slice(2, 10), name: 'Player 1' });
+    if (!people.list.some((p) => p.id === WHO)) { people.now = people.list[0].id; moved = true; }
+    savePeople();
+    drawPeople();
+  },
+  progress: (id) => (id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS } } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id) }),
+  setProgress(id, x, merge) {
+    const all = merge(this.progress(id), x);   // something may have been added here while the other device's was arriving
+    quiet = true;
+    if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
+    for (const k of ['user', 'solved', 'analysis', 'monsters']) if (all[k]) store.set(k, all[k], id);
+    quiet = false;
+    if (id === WHO) redraw();
+  },
+  games: (id) => idb.get('games', id),
+  async setGames(id, x, merge) {
+    const all = merge(await idb.get('games', id), x);
+    quiet = true; const saved = idb.set('games', all, id); quiet = false; await saved;
+    if (id !== WHO || !all) return;
+    GAMES = all.games.filter((g) => SPEEDS.includes(g.speed));
+    if (GAMES.length) showSetup(false, summary(all.at));
+    redraw();
+  },
+  reviews: async (id) => (await idb.get('reviews', id)) || { order: [], items: {} },
+  async setReviews(id, x, merge) {
+    const all = merge((await idb.get('reviews', id)) || { order: [], items: {} }, x);
+    quiet = true; const saved = idb.set('reviews', all, id); quiet = false; await saved;
+    if (id === WHO && review) review.refresh();
+  },
+});
+const redraw = () => { if (GAMES.length && !running) showAll(); else if (hunt) hunt.draw(); };
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : day(t); };
+let adding = false;
+function drawSync() {
+  const box = $('syncCard'); if (!box || box.hidden) return;
+  const s = sync.status();
+  if (!sync.supported()) { box.innerHTML = '<h3>Sync devices</h3><p>This browser is too old to sync. Please update it.</p>'; return; }
+  if (s.status === 'off') {
+    if ($('syncKey') && !s.words) return;   // don't wipe a key that is being typed
+    box.innerHTML = '<h3>Sync devices</h3><p style="margin:0 0 8px">Keep every player\'s monsters, puzzles, reviews and games the same on all your devices. They are kept in your own private GitHub storage, <b>li-chess-data</b>. You make one key, once; other devices just scan a code.</p>' +
+      '<ol style="margin:0 0 10px;padding-left:20px"><li><a href="' + esc(KEY_PAGE) + '" target="_blank" rel="noopener">Open GitHub\'s key page</a> (already filled in).</li><li>Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick <b>li-chess-data</b>.</li><li>Tap <b>Generate token</b>, then copy it.</li><li>Paste it here (or paste the link copied from another device):</li></ol>' +
+      '<div class="row"><input id="syncKey" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:1 1 200px;width:auto;margin:0"><button class="btn" type="button" data-sync="connect">Connect</button></div>' + (s.words ? '<p class="bad" style="margin:8px 0 0">' + esc(s.words) + '</p>' : '');
+    return;
+  }
+  const line = s.status === 'busy' ? 'Syncing…' : s.status === 'idle' ? 'Last synced ' + (s.last ? ago(s.last) : 'never') + '.' : s.words;
+  let h = '<h3>Sync devices</h3><p style="margin:0 0 10px"' + (s.status === 'trouble' ? ' class="bad"' : '') + '>' + esc(line) + '</p><div class="row"><button class="btn" type="button" data-sync="now">Sync now</button><button class="btn ghost" type="button" data-sync="add">' + (adding ? 'Hide the code' : 'Add another device') + '</button><button class="btn ghost" type="button" data-sync="off">Stop syncing here</button></div>';
+  if (adding) {
+    const q = qrcode(0, 'M'); q.addData(joinLink()); q.make();
+    h += '<div style="margin-top:14px"><p style="margin:0 0 8px">On the other device, point the camera at this code and open the link.</p><div class="qr">' + q.createSvgTag({ cellSize: 4, margin: 12, scalable: true }) + '</div><div class="row" style="margin-top:10px"><button class="btn ghost" type="button" data-sync="copy">Copy the link instead</button></div><p class="note">This code is the key to your saved progress. Only show it to your own devices, and don\'t post a picture of it.</p></div>';
+  }
+  box.innerHTML = h;
+}
+const joinLink = () => location.origin + location.pathname.replace(/index\.html$/, '') + '#sync=' + encodeURIComponent(sync.key());
+$('syncCard').onclick = async (e) => {
+  const b = e.target.closest('[data-sync]'); if (!b) return;
+  const what = b.getAttribute('data-sync');
+  if (what === 'connect') { const key = decodeURIComponent($('syncKey').value.trim().replace(/^.*#sync=/, '')); if (!/^(github_pat_|ghp_)\w{20,}$/.test(key)) { alert('That doesn\'t look like a GitHub key. It starts with github_pat_'); return; } await sync.connect(key); }
+  else if (what === 'now') sync.now();
+  else if (what === 'add') { adding = !adding; drawSync(); }
+  else if (what === 'copy') { try { await navigator.clipboard.writeText(joinLink()); b.textContent = 'Copied: open it on the other device'; } catch (err) { prompt('Copy this link:', joinLink()); } }
+  else if (what === 'off' && confirm('Stop syncing on this device? What is here stays, and your other devices carry on.')) { adding = false; sync.leave(); }
 };
 
 function account() {
@@ -775,6 +894,14 @@ if ($('tab-' + store.get('tab', 'report'))) openTab(store.get('tab', 'report'));
     showAll();
   }
   account();
+  const join = /^#sync=([\w%]+)$/.exec(location.hash);   // a link or QR code from another of the family's devices
+  if (join) {
+    history.replaceState(null, '', location.pathname);
+    openTab('report');
+    $('syncCard').hidden = false;
+    await sync.connect(decodeURIComponent(join[1]));
+    drawSync();
+  } else if (sync.on()) sync.now();
   const back = await finishSignIn();   // returning from Lichess's sign-in page
   if (back) {
     account();

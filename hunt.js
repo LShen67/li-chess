@@ -9,7 +9,7 @@ const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
 
 export function initHunt(api) {
   const { $, esc, store, boardHtml } = api, out = $('huntOut');
-  const caught = store.get('monsters', {});
+  const caught = api.caught;
   let page = 'cave', skip = 0, fight = null, timer = null;
   const ICONS = ['🔦', '👀', '🐾', '🏹', '👑', '🏆'];
   const stars = (n) => '<span class="stars" aria-label="' + n + ' of 3 stars">' + '<u>★</u>'.repeat(n) + '<i>' + '★'.repeat(3 - n) + '</i></span>';

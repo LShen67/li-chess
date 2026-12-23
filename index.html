@@ -49,6 +49,7 @@
   .player { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--card); color: var(--soft); font-weight: 600; font-size: 15px; }
   .player.on { background: var(--accent); color: var(--card); }
   .player.add { background: none; color: var(--accent); padding: 10px 8px; font-size: 14px; }
+  .qr { width: 230px; max-width: 100%; background: #fff; border-radius: 12px; overflow: hidden; } .qr svg { display: block; width: 100%; height: auto; }
   /* tabs */
   .tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; padding: 10px 0; background: var(--bg); margin-top: 14px; }
   .tabs button { flex: 1 1 0; border: 0; border-radius: 999px; padding: 10px 6px; background: var(--card); color: var(--soft); font-weight: 600; font-size: 15px; }
@@ -150,10 +151,11 @@
   <header>
     <div class="row" style="justify-content:space-between"><span></span><button class="btn ghost" type="button" id="install" hidden>Install as its own app</button></div>
     <h1 class="brand"><img src="logo.svg" width="44" height="44" alt="">Li Chess</h1>
-    <p class="sub">Patterns across all your games, puzzles made from your own mistakes, and a move-by-move review of any game. No ads and no account: your games stay on this device.</p>
+    <p class="sub">Patterns across all your games, puzzles made from your own mistakes, and a move-by-move review of any game. No ads and no account: your games stay on this device, unless you turn on syncing between your own devices.</p>
   </header>
 
   <div class="players" id="players" role="group" aria-label="Whose games"></div>
+  <section class="card" id="syncCard" style="margin-bottom:12px" hidden></section>
   <section class="card" id="setupSummary" hidden>
     <div class="row" style="justify-content:space-between"><span id="summaryText"></span><button class="btn ghost" type="button" id="change">Change or reload</button></div>
   </section>
@@ -162,7 +164,7 @@
     <div class="setup">
       <label>Chess.com username<input id="cc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
       <label>Lichess username<input id="li" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
-      <label>Games to look at (rapid and classical only)<select id="max"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20">Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1,000</option></select></label>
+      <label>Games to look at (rapid and classical only)<select id="max"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20">Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1,000</option><option value="m3">Last 3 months</option><option value="m6">Last 6 months</option></select></label>
       <div><button class="btn" id="load" type="button">Load my games</button></div>
     </div>
     <p class="note" id="loadStatus" aria-live="polite"></p>

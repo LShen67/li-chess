@@ -644,5 +644,5 @@ export function initReview(api) {
     $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' v ' + esc(g.opp) + ' (' + (g.oppRating || '?') + ') · ' + g.src + ' · ' + esc(g.opening) + '</option>').join('');
   }
   recent().then(() => setTimeout(writeTales, 1500));
-  return { fillPick, shown: () => { fillPick(); if (R) drawGraph(); }, state: () => R, busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { fillPick, shown: () => { fillPick(); if (R) drawGraph(); }, state: () => R, refresh: recent, busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

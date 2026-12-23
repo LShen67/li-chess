@@ -41,10 +41,10 @@ export async function signOut() {
   if (t) try { await fetch(HOST + '/api/token', { method: 'DELETE', headers: { Authorization: 'Bearer ' + t } }); } catch (e) { /* forgotten here either way */ }
 }
 
-export async function playerGames(user, max, speeds) {
+export async function playerGames(user, { max, since }, speeds) {
   const t = (mem.get('lichess') || {}).token, headers = { Accept: 'application/x-ndjson' };
   if (t) headers.Authorization = 'Bearer ' + t;
-  const r = await fetch(HOST + '/api/games/user/' + encodeURIComponent(user) + '?max=' + max + '&moves=true&clocks=true&evals=true&opening=true&perfType=' + speeds.join(','), { headers });   // naming the speeds also leaves out variants
+  const r = await fetch(HOST + '/api/games/user/' + encodeURIComponent(user) + '?' + (since ? 'since=' + since : 'max=' + max) + '&moves=true&clocks=true&evals=true&opening=true&perfType=' + speeds.join(','), { headers });   // naming the speeds also leaves out variants
   if (r.status === 401) { mem.set('lichess', null); throw new NeedsSignIn('Your Lichess sign-in has expired. Sign in again to load games.'); }
   if (r.status === 404) {
     const known = await fetch(HOST + '/api/user/' + encodeURIComponent(user)).then((x) => x.status).catch(() => 0);
