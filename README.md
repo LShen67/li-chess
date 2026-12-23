@@ -16,7 +16,7 @@ Only rapid and classical games are used; blitz, bullet and correspondence are le
 
 Each review has a one- or two-sentence summary (`story.js`), written by rules from the engine's results: who won and how, whether anyone let a win go, and the move that decided it. No AI service is used.
 
-**Hunt** (`hunt.js`, `monster.js`), for younger players: every real mistake in their own games hides a monster (drawn by the app from the mistake's id), and finding the better move catches it. Lost games come first, there are three to choose from, clues and misses cost only stars, and the collection never shrinks.
+**Hunt** (`hunt.js`, `monster.js`), for younger players: every real mistake in their own games hides a monster (drawn by the app from the mistake's id), and finding the better move catches it. Lost games come first, there are three to choose from, clues and misses cost only stars, and the collection never shrinks. It has a look of its own (`hunt.css`) with the rest of the app put away behind "Grown-ups", and the device's own voice reads the rhymes.
 
 Reviews are saved on the device (the last 100). Several games can be reviewed in one go, each saved as it finishes.
 

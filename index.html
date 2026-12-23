@@ -139,26 +139,11 @@
   .rv-mv { border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 600; padding: 6px 8px; border-radius: 8px; width: 100%; text-align: left; }
   .rv-mv.on { background: var(--tagbg); color: var(--accent); }
   .rv-how { margin-top: 14px; font-size: 14px; } .rv-how summary { cursor: pointer; font-weight: 600; color: var(--accent); } .rv-how ul { padding-left: 20px; } .rv-how li { margin: 4px 0; }
-  /* the monster hunt */
-  .hunting header .sub, .hunting #setupSummary, .hunting .player.add, .hunting footer { display: none; }
-  .hunt-top { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; } .hunt-rank { font: 600 22px/1.2 "Fredoka", system-ui, sans-serif; }
-  .hunt-h { text-align: center; margin: 18px 0 10px; } .hunt-mid { text-align: center; margin-top: 12px; padding: 20px; } .hunt-mid .mon { width: 150px; }
-  .hunt-say { font-size: 18px; font-weight: 600; line-height: 1.35; margin: 6px 0; } .hunt-mid .hunt-say { margin: 10px auto 14px; max-width: 420px; } .hunt-say.ok { color: var(--good); } .hunt-say.no { color: var(--bad); }
-  .hunt-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } .hunt-album { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-  .hunt-pick { border: 0; color: var(--ink); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 8px; font-size: 13px; } .hunt-pick b { font-size: 17px; } .hunt-pick .note { margin: 0; overflow-wrap: anywhere; }
-  .mon { display: block; width: 100px; max-width: 100%; height: auto; } .mon.small { width: 76px; margin-top: 24px; } .mon.legend { width: 108px; }
-  .stars { color: #D99A00; font-size: 18px; letter-spacing: 2px; } .stars i { font-style: normal; color: var(--line); }
-  .hunt-fight { position: relative; max-width: 480px; margin: 0 auto; } .hunt-foe { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; align-items: center; margin-bottom: 10px; min-height: 116px; } .hunt-foe .mon { width: 92px; margin: 0; } .hunt-foe .mon.small { width: 76px; margin: 0 auto; }
-  .hunt-foe .hunt-say { font-size: 16px; } .hunt-ctl { margin-top: 12px; } .hunt-ctl .btn { flex: 1 1 140px; min-height: 48px; font-size: 16px; } #huntOut { scroll-margin-top: 66px; }
-  .hunt-mon.pop { animation: pop .6s ease-out; } .hunt-mon.shake { animation: shake .45s; }
-  @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.25) rotate(-6deg); } 100% { transform: scale(1); } } @keyframes shake { 25% { transform: translateX(-6px) rotate(-4deg); } 75% { transform: translateX(6px) rotate(4deg); } }
-  .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; } .confetti i { position: absolute; left: var(--x); top: -14px; width: 9px; height: 14px; background: var(--c); opacity: 0; animation: fall 1.7s var(--d) ease-in; }
-  @keyframes fall { 0% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(560px) rotate(500deg); } }
-  @media (prefers-reduced-motion: reduce) { .confetti { display: none; } .hunt-mon.pop, .hunt-mon.shake { animation: none; } }
-  @media (max-width: 480px) { .tabs { gap: 4px; } .tabs button { font-size: 13px; padding: 11px 2px; } .hunt-top .row { flex-direction: column; } }
+  @media (max-width: 480px) { .tabs { gap: 4px; } .tabs button { font-size: 13px; padding: 11px 2px; } }
   footer { color: var(--soft); font-size: 13px; margin-top: 26px; }
   @media (max-width: 700px) { h1 { font-size: 28px; } .stat b { font-size: 21px; } }
 </style>
+<link rel="stylesheet" href="hunt.css">
 </head>
 <body>
 <div class="wrap">

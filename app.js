@@ -628,7 +628,8 @@ let review = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null;
 try {
-  hunt = initHunt({ $, esc, store, boardHtml, judge, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => showSetup(true),
+  hunt = initHunt({ $, esc, store, boardHtml, judge, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
+    name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }
 function showAll() { renderReport(GAMES); renderMistakes(); renderPuzzles(); if (review) review.fillPick(); if (hunt) hunt.draw(); }
