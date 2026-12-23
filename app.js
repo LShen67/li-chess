@@ -130,10 +130,10 @@ function normLichess(g, user) {
   };
 }
 
-// Which speeds to load: applied before counting, so "last 10 rapid games" is ten rapid games
-const PACE = { all: { text: '', li: null }, rapid: { text: 'rapid ', li: ['rapid'] }, slow: { text: 'rapid and classical ', li: ['rapid', 'classical'] }, blitz: { text: 'blitz ', li: ['blitz'] }, bullet: { text: 'bullet ', li: ['ultraBullet', 'bullet'] } };
-const paceOf = (k) => PACE[k] || PACE.all;
-async function loadChessCom(user, max, progress, speeds) {
+// Only rapid and classical games are used: blitz, bullet and correspondence are left out before counting, so "last 10" is
+// ten games that were thought about. (Chess.com has no classical: its longer games are filed under rapid.)
+const SPEEDS = ['rapid', 'classical'];
+async function loadChessCom(user, max, progress) {
   const base = 'https://api.chess.com/pub/player/' + encodeURIComponent(user.toLowerCase());
   const r = await fetch(base + '/games/archives');
   if (r.status === 404) throw new Error('Chess.com has no player called "' + user + '"');
@@ -146,7 +146,7 @@ async function loadChessCom(user, max, progress, speeds) {
     if (!m.ok) continue;
     const games = ((await m.json()).games || []).sort((a, b) => b.end_time - a.end_time);
     for (const g of games) {
-      if (speeds && !speeds.includes(g.time_class)) continue;
+      if (!SPEEDS.includes(g.time_class)) continue;
       const n = normChessCom(g, user);
       if (n) out.push(n);
       if (out.length >= max) break;
@@ -155,8 +155,8 @@ async function loadChessCom(user, max, progress, speeds) {
   return out;
 }
 
-async function loadLichess(user, max, progress, speeds) {
-  const r = await playerGames(user, max, speeds);
+async function loadLichess(user, max, progress) {
+  const r = await playerGames(user, max, SPEEDS);
   const out = [], reader = r.body.getReader(), dec = new TextDecoder();
   let buf = '';
   const take = (line) => { if (line.trim()) { const n = normLichess(JSON.parse(line), user); if (n) out.push(n); } };
@@ -623,34 +623,32 @@ function showSetup(open, text) {
   $('setupSummary').hidden = open;
   if (text) $('summaryText').textContent = text;
 }
-let LOADED = 'all';   // the speeds the games on screen were loaded with
-const many = (n) => n + ' ' + paceOf(LOADED).text + 'game' + (n === 1 ? '' : 's');
+const many = (n) => n + ' game' + (n === 1 ? '' : 's');
 function summary(at) {
   const cc = $('cc').value.trim(), li = $('li').value.trim();
   return [cc ? 'Chess.com: ' + cc : '', li ? 'Lichess: ' + li : ''].filter(Boolean).join(' · ') + ' · ' + many(GAMES.length) + ', loaded ' + day(at);
 }
 async function loadGames() {
-  const cc = $('cc').value.trim(), li = $('li').value.trim(), max = +$('max').value, pace = $('pace').value;
+  const cc = $('cc').value.trim(), li = $('li').value.trim(), max = +$('max').value;
   if (!cc && !li) { $('loadStatus').textContent = 'Type at least one username.'; return; }
-  store.set('user', { cc, li, max, pace });
+  store.set('user', { cc, li, max });
   $('load').disabled = true;
   const say2 = (t) => { $('loadStatus').textContent = t; };
   $('liSign').hidden = true;
   const got = [], problems = [];
   for (const [name, fn, user] of [['Chess.com', loadChessCom, cc], ['Lichess', loadLichess, li]]) {
     if (!user) continue;
-    try { got.push(...await fn(user, max, say2, paceOf(pace).li)); } catch (e) {
+    try { got.push(...await fn(user, max, say2)); } catch (e) {
       if (e instanceof NeedsSignIn) { $('liSign').hidden = false; account(); }
       // a network or security block (no answer at all) shows up as a TypeError from fetch
       problems.push(e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message);
     }
   }
   $('load').disabled = false;
-  if (!got.length) { say2(problems.join('. ') || 'No ' + paceOf(pace).text + 'games found.'); return; }
-  LOADED = pace;
+  if (!got.length) { say2(problems.join('. ') || 'No rapid or classical games found.'); return; }
   GAMES = got.sort((a, b) => b.date - a.date).slice(0, max);   // the latest across both sites
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear what is saved here when space runs low
-  await idb.set('games', { games: GAMES, at: Date.now(), cc, li, pace });
+  await idb.set('games', { games: GAMES, at: Date.now(), cc, li });
   say2('Loaded ' + many(GAMES.length) + ' just now.' + (problems.length ? ' ' + problems.join('. ') + '.' : ''));
   if (!problems.length) showSetup(false, summary(Date.now()));
   showAll();
@@ -719,11 +717,10 @@ for (const id of ['cc', 'li']) $(id).addEventListener('keydown', (e) => { if (e.
 drawPeople();
 (async () => {
   const u = store.get('user', null);
-  if (u) { $('cc').value = u.cc || ''; $('li').value = u.li || ''; $('max').value = String(u.max || 300); $('pace').value = PACE[u.pace] ? u.pace : 'all'; }
+  if (u) { $('cc').value = u.cc || ''; $('li').value = u.li || ''; $('max').value = String(u.max || 300); }
   const saved = await idb.get('games');
-  if (saved && saved.games && saved.games.length) {
-    GAMES = saved.games;
-    LOADED = saved.pace || 'all';
+  if (saved && saved.games) GAMES = saved.games.filter((g) => SPEEDS.includes(g.speed));   // games loaded before this rule may include blitz
+  if (GAMES.length) {
     $('loadStatus').textContent = many(GAMES.length) + ', loaded ' + day(saved.at) + '. Tap Load my games for the latest.';
     showSetup(false, summary(saved.at));
     showAll();
