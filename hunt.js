@@ -2,7 +2,7 @@
 // catches it. Nothing is ever taken away: misses cost nothing, hints only change the stars, and a caught monster stays,
 // with its position, even when its game is no longer loaded.
 import { Chess } from './vendor/chess.js';
-import { drawMonster, nameOf, typeOf, SIZE } from './monster.js';
+import { drawMonster, nameOf, typeOf, rhyme, SIZE } from './monster.js';
 
 const RANKS = [[0, 'New hunter'], [3, 'Monster Spotter'], [10, 'Monster Tracker'], [25, 'Monster Hunter'], [50, 'Monster Master'], [100, 'Monster Legend']];
 const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
@@ -72,7 +72,7 @@ export function initHunt(api) {
   function begin(id) {
     const x = caught[id] ? { id, ...caught[id] } : all().find((y) => y.id === id);
     if (!x) return;
-    fight = { x, again: !!caught[id], fen: x.fen, sel: null, targets: null, last: null, hint: null, hints: 0, misses: 0, done: false, wait: false, mood: '', say: 'Hee hee! You played ' + x.san + ' and I sneaked in. Can you find a better move?', cls: '' };
+    fight = { x, again: !!caught[id], fen: x.fen, sel: null, targets: null, last: null, hint: null, hints: 0, misses: 0, done: false, wait: false, mood: '', say: rhyme(x.id, x.san), cls: '' };
     page = 'fight';
     draw();
     $('huntOut').scrollIntoView({ block: 'start' });
@@ -83,7 +83,7 @@ export function initHunt(api) {
       '<div class="board" id="huntBoard"></div>' +
       '<div class="row hunt-ctl">' + (f.done ? '<button class="btn" type="button" data-hunt="cave">Hunt another</button><button class="btn ghost" type="button" data-hunt="album">My monsters</button>'
         : '<button class="btn" type="button" data-hunt="hint"' + (f.hints > 2 ? ' disabled' : '') + '>' + (['Give me a clue', 'Another clue', 'Show me the move'][f.hints] || 'Now play it!') + '</button><button class="btn ghost" type="button" data-hunt="cave">Back</button>') + '</div>' +
-      '<p class="note" style="text-align:center">You are <b>' + x.color + '</b>, move ' + x.move + ' of your game v ' + esc(x.opp) + '. Tap a piece, then where it should go.</p>' + (f.done ? '<div class="confetti" aria-hidden="true">' + Array.from({ length: 24 }, (_, i) => '<i style="--x:' + (i * 4.2) + '%;--d:' + (i % 6) * 90 + 'ms;--c:' + ['#FFC93C', '#7C5CFF', '#2FB98A', '#F25C9A', '#3E9BF0'][i % 5] + '"></i>').join('') + '</div>' : '') + '</div>';
+      '<p class="note" style="text-align:center">' + (f.done ? '' : '<b>Find a better move to catch it!</b> ') + 'You are <b>' + x.color + '</b>, move ' + x.move + ' of your game v ' + esc(x.opp) + '. Tap a piece, then where it should go.</p>' + (f.done ? '<div class="confetti" aria-hidden="true">' + Array.from({ length: 24 }, (_, i) => '<i style="--x:' + (i * 4.2) + '%;--d:' + (i % 6) * 90 + 'ms;--c:' + ['#FFC93C', '#7C5CFF', '#2FB98A', '#F25C9A', '#3E9BF0'][i % 5] + '"></i>').join('') + '</div>' : '') + '</div>';
     board();
   }
   function board() { const f = fight; $('huntBoard').innerHTML = boardHtml(f.fen, f.x.color === 'black', f.sel, f.targets, f.last, f.hint); }

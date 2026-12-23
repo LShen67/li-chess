@@ -5,13 +5,22 @@ function dice(text) {   // the same numbers every time for the same text
   return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 }
 const COLOURS = [['#7C5CFF', '#5A3BD6'], ['#FF7A59', '#D9532F'], ['#2FB98A', '#1C8C66'], ['#3E9BF0', '#1F74C4'], ['#F25C9A', '#C93A77'], ['#F2B02E', '#C98612'], ['#8BC34A', '#649329'], ['#26B5C4', '#148592']];
-const FIRST = ['Grum', 'Fuz', 'Snag', 'Wob', 'Zig', 'Mup', 'Blor', 'Quib', 'Tog', 'Splo', 'Hob', 'Yum', 'Drib', 'Kro', 'Pib', 'Mog', 'Zub', 'Glim'];
-const LAST = ['bo', 'zle', 'gor', 'kin', 'moth', 'wump', 'bert', 'ling', 'zoo', 'dle', 'fang', 'nix', 'boop', 'gus', 'tail', 'snout'];
+// Names a young reader can say: two plain, spooky words that start with the same sound
+const NAMES = [
+  [['Bony', 'Beastly', 'Bumpy', 'Black', 'Bad'], ['Bite', 'Bones', 'Boom', 'Bat', 'Beast']],
+  [['Creepy', 'Crooked', 'Cold', 'Cross'], ['Claw', 'Crunch', 'Cloak', 'Creak']],
+  [['Fierce', 'Foggy', 'Frosty', 'Furry'], ['Fang', 'Fright', 'Foot', 'Fist']],
+  [['Grim', 'Gloomy', 'Greedy', 'Green'], ['Growl', 'Ghost', 'Goo', 'Grab']],
+  [['Hairy', 'Hungry', 'Haunted', 'Horrid'], ['Howl', 'Horns', 'Hiss', 'Hand']],
+  [['Mean', 'Murky', 'Midnight', 'Mad'], ['Moan', 'Munch', 'Mist', 'Mouth']],
+  [['Spiky', 'Sneaky', 'Stinky', 'Scary', 'Shadow'], ['Snap', 'Snarl', 'Spook', 'Stomp', 'Slime']],
+  [['Terrible', 'Thorny', 'Tangly', 'Tall'], ['Tooth', 'Tail', 'Thump', 'Toes']],
+];
 const TYPE = { P: 'Pawn Nibbler', N: 'Knight Napper', B: 'Bishop Biter', R: 'Rook Rattler', Q: 'Queen Quaker', K: 'King Tickler' };
 export const SIZE = { small: 'Little', big: 'Big', legend: 'Legendary' };
 export const typeOf = (piece) => TYPE[piece] || TYPE.P;
 
-export function nameOf(id) { const d = dice(id + 'name'); return FIRST[Math.floor(d() * FIRST.length)] + LAST[Math.floor(d() * LAST.length)]; }
+export function nameOf(id) { const d = dice(id + 'name'); const one = (list) => list[Math.floor(d() * list.length)], [first, second] = one(NAMES); return one(first) + ' ' + one(second); }
 
 export function drawMonster(id, size, mood) {   // mood: '' waiting, 'happy' caught, 'ouch' just beaten, 'cheeky' after a miss
   const d = dice(id), pick = (a) => a[Math.floor(d() * a.length)], [c, dark] = pick(COLOURS), legend = size === 'legend';
@@ -31,3 +40,7 @@ export function drawMonster(id, size, mood) {   // mood: '' waiting, 'happy' cau
   const crown = legend ? '<path d="M44 34l-3-20 10 8 9-13 9 13 10-8-3 20z" fill="#FFC93C" stroke="#C98612" stroke-width="3" stroke-linejoin="round"/>' : tops[top];
   return '<svg class="mon ' + size + '" viewBox="0 0 120 120" role="img" aria-label="' + nameOf(id) + ', a ' + SIZE[size].toLowerCase() + ' monster">' + extra + limbs + crown + '<path d="' + body + '" fill="' + c + '" stroke="' + dark + '" stroke-width="3" stroke-linejoin="round"/>' + spots + at.map(eye).join('') + mouth + '</svg>';
 }
+
+// What it says when you find it: a little rhyme with the move that let it in
+const RHYMES = [(m) => 'You played ' + m + ' and let me in. Find a better move to win!', (m) => 'Creak, creak, creak, I\'m in your game! ' + m + ' let me in. What a shame!', (m) => 'I\'m big, I\'m bad, I love to bite. You played ' + m + '. Now put it right!', (m) => 'Grr! You played ' + m + ', so here I hide. Can you make me run outside?', (m) => 'Stomp, stomp, stomp, I shake the floor! ' + m + ' opened up the door!'];
+export function rhyme(id, move) { return RHYMES[Math.floor(dice(id + 'rhyme')() * RHYMES.length)](move); }
