@@ -24,9 +24,16 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const pct = (x) => Math.round(x * 100) + '%';
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
+// Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
+// (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews']);
+const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
+if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
+const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
+const keyFor = (k, id = WHO) => (PERSONAL.has(k) && id ? k + '@' + id : k);
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('chesscoach.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('chesscoach.' + k, JSON.stringify(v)); } catch (e) { /* full or private mode */ } },
+  get(k, d) { k = keyFor(k); try { const v = localStorage.getItem('chesscoach.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { k = keyFor(k); try { localStorage.setItem('chesscoach.' + k, JSON.stringify(v)); } catch (e) { /* full or private mode */ } },
 };
 // Games can be thousands of records, so they go in IndexedDB (falls back to memory)
 const idb = (() => {
@@ -45,7 +52,8 @@ const idb = (() => {
       t.onerror = () => rej(t.error);
     });
   };
-  return { get: (k) => run('readonly', (s) => s.get(k)).catch(() => null), set: (k, v) => run('readwrite', (s) => s.put(v, k)).catch(() => null) };
+  return { get: (k) => run('readonly', (s) => s.get(keyFor(k))).catch(() => null), set: (k, v) => run('readwrite', (s) => s.put(v, keyFor(k))).catch(() => null),
+    drop: (keys) => run('readwrite', (s) => { for (const k of keys) s.delete(k); }).catch(() => null) };
 })();
 
 /* ---------------- Loading games ---------------- */
@@ -646,6 +654,49 @@ document.querySelector('.tabs').onclick = (e) => {
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === 'tab-' + b.getAttribute('data-tab'));
   if (b.getAttribute('data-tab') === 'review' && review) review.shown();
 };
+/* ---------------- Players ---------------- */
+
+const savePeople = () => { try { localStorage.setItem('chesscoach.players', JSON.stringify(people)); } catch (e) { /* private mode */ } };
+const busy = () => running || (review && review.busy());
+function drawPeople() {
+  $('players').innerHTML = people.list.map((p) => '<button type="button" class="player' + (p.id === people.now ? ' on' : '') + '" data-player="' + esc(p.id) + '" aria-pressed="' + (p.id === people.now) + '">' + esc(p.name) + '</button>').join('') +
+    '<button type="button" class="player add" data-do="add">+ Add player</button><button type="button" class="player add" data-do="rename">Rename</button>' + (people.list.length > 1 ? '<button type="button" class="player add" data-do="remove">Remove</button>' : '');
+}
+const cleanName = (t) => String(t || '').trim().slice(0, 24);
+function switchTo(id) {   // reopen as the other player: everything on the page then belongs to them
+  if (busy() && !confirm('Games are still being checked. Switch player and stop? What is finished stays saved.')) return;
+  people.now = id;
+  savePeople();
+  location.reload();
+}
+$('players').onclick = async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const me = people.list.find((p) => p.id === WHO), what = b.getAttribute('data-do');
+  if (!what) { const id = b.getAttribute('data-player'); if (id !== people.now) switchTo(id); return; }
+  if (what === 'add') {
+    const name = cleanName(prompt('Name of the new player:', ''));
+    if (!name || (busy() && !confirm('Games are still being checked. Add a player and stop? What is finished stays saved.'))) return;
+    const id = 'p' + Date.now().toString(36);
+    people.list.push({ id, name });
+    people.now = id;
+    savePeople();
+    location.reload();
+  } else if (what === 'rename') {
+    const name = cleanName(prompt('Name for this player:', me.name));
+    if (name) { me.name = name; savePeople(); drawPeople(); }
+  } else if (what === 'remove') {
+    if (!confirm('Remove ' + me.name + ' from this device, with their loaded games, checked mistakes, solved puzzles and saved reviews? This can\'t be undone. Their Lichess and Chess.com accounts are not affected.')) return;
+    const keys = [...PERSONAL].map((k) => keyFor(k, me.id));
+    for (const k of keys) try { localStorage.removeItem('chesscoach.' + k); } catch (err) { /* nothing stored */ }
+    await idb.drop(keys);
+    people.list = people.list.filter((p) => p !== me);
+    people.now = people.list[0].id;
+    savePeople();
+    location.reload();
+  }
+};
+
 function account() {
   $('liAccount').hidden = !signedIn();
   $('liName').textContent = 'Signed in to Lichess' + (signedInAs() ? ' as ' + signedInAs() : '');
@@ -657,6 +708,7 @@ $('change').onclick = () => showSetup(true);
 $('analyse').onclick = analyseRecent;
 $('stop').onclick = () => { stopFlag = true; $('anStatus').textContent = 'Stopping after this position…'; };
 for (const id of ['cc', 'li']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') loadGames(); });
+drawPeople();
 (async () => {
   const u = store.get('user', null);
   if (u) { $('cc').value = u.cc || ''; $('li').value = u.li || ''; $('max').value = String(u.max || 300); }

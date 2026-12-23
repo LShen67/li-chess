@@ -45,6 +45,10 @@
   .btn.ghost { background: var(--tagbg); color: var(--accent); }
   .btn:disabled { opacity: .5; cursor: default; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .players { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+  .player { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--card); color: var(--soft); font-weight: 600; font-size: 15px; }
+  .player.on { background: var(--accent); color: var(--card); }
+  .player.add { background: none; color: var(--accent); padding: 10px 8px; font-size: 14px; }
   /* tabs */
   .tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; padding: 10px 0; background: var(--bg); margin-top: 14px; }
   .tabs button { flex: 1 1 0; border: 0; border-radius: 999px; padding: 10px 6px; background: var(--card); color: var(--soft); font-weight: 600; font-size: 15px; }
@@ -146,6 +150,7 @@
     <p class="sub">Patterns across all your games, puzzles made from your own mistakes, and a move-by-move review of any game. No ads and no account: your games stay on this device.</p>
   </header>
 
+  <div class="players" id="players" role="group" aria-label="Whose games"></div>
   <section class="card" id="setupSummary" hidden>
     <div class="row" style="justify-content:space-between"><span id="summaryText"></span><button class="btn ghost" type="button" id="change">Change or reload</button></div>
   </section>

@@ -8,6 +8,8 @@
 
 Lichess (`lichess.js`): its API refuses a player's game list to web pages that aren't signed in (it asks callers for an identifying `User-Agent`, which a page can't send), so the app offers Lichess's own sign-in (OAuth with PKCE, no permissions requested). The token stays on the device. A single game can be reviewed from its link without signing in.
 
+Players: several people can share a device; each has their own accounts, games, mistakes, puzzles and reviews (the storage keys end in `@<player id>`; the first player's have no ending).
+
 Reviews are saved on the device (the last 100). Several games can be reviewed in one go, each saved as it finishes.
 
 Speed: reviews and mistake checks run several engines side by side, each taking the next position or game (`crew.js`): all cores but one, half, or one, as chosen on the page; at most three full engines, because of memory.
