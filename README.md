@@ -10,6 +10,8 @@ Lichess (`lichess.js`): its API refuses a player's game list to web pages that a
 
 Players: several people can share a device; each has their own accounts, games, mistakes, puzzles and reviews (the storage keys end in `@<player id>`; the first player's have no ending).
 
+Games can be limited to a speed (rapid, blitz…), applied before counting, so "last 10" means ten of that speed.
+
 Reviews are saved on the device (the last 100). Several games can be reviewed in one go, each saved as it finishes.
 
 Speed: reviews and mistake checks run several engines side by side, each taking the next position or game (`crew.js`): all cores but one, half, or one, as chosen on the page; at most three full engines, because of memory.

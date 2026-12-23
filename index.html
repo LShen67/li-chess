@@ -158,7 +158,8 @@
     <div class="setup">
       <label>Chess.com username<input id="cc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
       <label>Lichess username<input id="li" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
-      <label>Games to look at<select id="max"><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1,000</option></select></label>
+      <label>Games to look at<select id="max"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20">Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1,000</option></select></label>
+      <label>Speed of game<select id="pace"><option value="all">All speeds</option><option value="rapid">Rapid only</option><option value="slow">Rapid and classical</option><option value="blitz">Blitz only</option><option value="bullet">Bullet only</option></select></label>
       <div><button class="btn" id="load" type="button">Load my games</button></div>
     </div>
     <p class="note" id="loadStatus" aria-live="polite"></p>
@@ -180,7 +181,7 @@
       <h3>Check your games with Stockfish</h3>
       <p class="sub" style="margin:0 0 10px">Stockfish (the strongest free chess engine) runs on this device and checks every move of your most recent games. It finds blunders, missed mates and winning positions that slipped away, and turns them into puzzles.</p>
       <div class="row">
-        <label style="min-width:180px">Games to check<select id="nAnalyse"><option value="10">Last 10</option><option value="20" selected>Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option></select></label>
+        <label style="min-width:180px">Games to check<select id="nAnalyse"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20" selected>Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option></select></label>
         <label style="min-width:190px">Speed<select class="power"></select></label>
         <button class="btn" id="analyse" type="button">Check my games</button>
         <button class="btn ghost" id="stop" type="button" disabled>Stop</button>
