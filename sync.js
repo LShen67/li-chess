@@ -22,16 +22,53 @@ export const mergeProgress = (a, b) => ({
   monsters: union(a.monsters, b.monsters, (x, y) => ({ ...first(x, y), stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15) })),
 });
 export const mergeGames = (a, b) => later(a, b) || null;
+// When two players turn out to be one person, their accounts and loaded games are put together, not just the latest kept
+const names = (x, y) => { const seen = new Set(); return [x, y].join(',').split(/[\s,;]+/).filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).join(', '); };
+const count = (t) => names(t, '').split(', ').filter(Boolean).length;
+function together(a, b, extra) {
+  const top = later(a, b), low = top === a ? b : a;
+  if (!a || !b) return top || null;
+  const cc = names(top.cc, low.cc), li = names(top.li, low.li), more = extra(top, low);
+  return count(cc) === count(top.cc || '') && count(li) === count(top.li || '') && !more ? top : { ...top, ...more, cc, li, at: (top.at || 0) + 1 };
+}
+export const gatherProgress = (a, b) => ({ ...mergeProgress(a, b), user: together(a.user, b.user, () => null) });
+export const gatherGames = (a, b) => together(a, b, (top, low) => {
+  const have = new Set(top.games.map((g) => g.id)), add = low.games.filter((g) => !have.has(g.id));
+  return add.length ? { games: [...top.games, ...add].sort((x, y) => y.date - x.date) } : null;
+});
 export function mergeReviews(a, b) {
   const rank = (r) => [r.depth || 0, r.eng === 'full' ? 1 : 0, r.sum ? 1 : 0, r.at || 0];
   const items = union(a && a.items, b && b.items, (x, y) => { const p = rank(x), q = rank(y); for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return p[i] > q[i] ? x : y; return first(x, y); });
   const order = Object.keys(items).sort((x, y) => (items[y].at || 0) - (items[x].at || 0) || (x < y ? -1 : 1)).slice(0, KEEP);
   return { order, items: Object.fromEntries(order.map((id) => [id, items[id]])) };
 }
+// People. Each device names its own first player "Player 1", so the same person can turn up twice. Two players are the same
+// person if they have the same name, or if one still has the default name and they share a chess account. "same" remembers
+// which ids turned out to be one person (id -> the id that is kept, always the smallest), so nothing is left behind.
+const unnamed = (p) => /^player 1$/i.test(p.name.trim()), plain = (p) => p.name.trim().toLowerCase();
+const onePerson = (p, q) => (unnamed(p) || unnamed(q) ? p.acc.some((x) => q.acc.includes(x)) : plain(p) === plain(q));
 export function mergePeople(a, b) {
-  const gone = [...new Set([...(a.gone || []), ...(b.gone || [])])].sort(), by = {};
-  for (const p of [...(a.list || []), ...(b.list || [])]) { const o = by[p.sid]; by[p.sid] = !o || (p.nameAt || 0) > (o.nameAt || 0) || ((p.nameAt || 0) === (o.nameAt || 0) && p.name > o.name) ? { sid: p.sid, name: p.name, nameAt: p.nameAt || 0 } : o; }
-  return { gone, list: Object.values(by).filter((p) => !gone.includes(p.sid)).sort((x, y) => (x.sid < y.sid ? -1 : 1)) };
+  const up = {}, find = (x) => { while (up[x]) x = up[x]; return x; };
+  const link = (x, y) => { x = find(x); y = find(y); if (x !== y) up[x < y ? y : x] = x < y ? x : y; };
+  for (const s of [a.same, b.same]) for (const [x, y] of Object.entries(s || {})) link(x, y);
+  const gone = [...new Set([...(a.gone || []), ...(b.gone || [])])].sort();
+  const better = (p, q) => (unnamed(p) !== unnamed(q) ? (unnamed(p) ? q : p) : p.nameAt !== q.nameAt ? (p.nameAt > q.nameAt ? p : q) : p.name >= q.name ? p : q);
+  const join = (p, q) => ({ sid: find(p.sid), name: better(p, q).name, nameAt: better(p, q).nameAt, acc: [...new Set([...p.acc, ...q.acc])].sort() });
+  let list = [];
+  const add = (p) => { const i = list.findIndex((q) => find(q.sid) === find(p.sid)); if (i < 0) list.push({ ...p, sid: find(p.sid) }); else list[i] = join(list[i], p); };
+  for (const p of [...(a.list || []), ...(b.list || [])]) {
+    if (gone.includes(find(p.sid)) || (gone.includes(p.sid) && !up[p.sid])) continue;
+    add({ sid: p.sid, name: p.name, nameAt: p.nameAt || 0, acc: [...(p.acc || [])].sort() });
+  }
+  for (let again = true; again;) {
+    again = false;
+    list.sort((x, y) => (x.sid < y.sid ? -1 : 1));
+    for (let i = 0; i < list.length && !again; i++) for (let k = i + 1; k < list.length && !again; k++) if (onePerson(list[i], list[k])) {
+      link(list[i].sid, list[k].sid);
+      const all = list; list = []; all.forEach(add); again = true;
+    }
+  }
+  return { gone, list, same: Object.fromEntries(Object.keys(up).sort().map((x) => [x, find(x)])) };
 }
 
 /* ----- talking to GitHub ----- */
@@ -59,11 +96,12 @@ export function initSync(api) {
     if (!r.ok) throw new Trouble('GitHub answered ' + r.status + '. It will try again later.', 'offline');
     return r;
   }
+  const fetched = async (name) => JSON.parse(await unzip(bytesOf(await (await call(name, { headers: { Accept: 'application/vnd.github.raw+json' } })).text())));
   async function file(shas, name, read, merge, write, empty) {
     const seen = (st.files || (st.files = {}))[name] || {}, here = await read(), mark = print(here), there = shas[name];
     let all = here, send;
     if (there && there !== seen.sha) {
-      const remote = JSON.parse(await unzip(bytesOf(await (await call(name, { headers: { Accept: 'application/vnd.github.raw+json' } })).text())));
+      const remote = await fetched(name);
       all = merge(here, remote);
       if (print(all) !== mark) await write(all);
       send = print(all) !== print(remote);
@@ -78,20 +116,23 @@ export function initSync(api) {
   async function round() {
     const shas = {};
     for (const f of await (await call('?t=' + Date.now())).json()) shas[f.name] = f.sha;
-    // A device joining the others may already know somebody by the same name: that is the same person
-    const joining = !!shas['people.txt'] && !st.joined, plain = (n) => n.trim().toLowerCase();
-    const meet = (a, b) => mergePeople(!joining ? a : { ...a, list: a.list.map((p) => {
-      const twin = b.list.find((r) => r.sid === p.sid) || (/^player 1$/i.test(p.name) ? null : b.list.find((r) => plain(r.name) === plain(p.name)));
-      if (twin && twin.sid !== p.sid) api.adopt(p.sid, twin.sid);
-      return twin ? { ...p, sid: twin.sid } : p;
-    }) }, b);
-    await file(shas, 'people.txt', () => api.people(joining), meet, api.setPeople, () => false);
+    const joining = !!shas['people.txt'] && !st.joined;
+    let who = null;
+    await file(shas, 'people.txt', async () => {
+      const raw = await api.people(joining);
+      who = mergePeople(raw, raw);
+      if (stable(who) !== stable(raw)) await api.setPeople(who);   // two players on this device are the same person
+      return who;
+    }, (a, b) => (who = mergePeople(a, b)), api.setPeople, () => false);
     st.joined = true; keep();
     if (api.moved()) return 'moved';   // the player on screen was replaced or removed: the page reopens
-    for (const { id, sid } of api.everyone()) {
-      await file(shas, sid + '.progress.txt', () => api.progress(id), mergeProgress, (x) => api.setProgress(id, x, mergeProgress), (x) => !x.user && !Object.keys(x.monsters).length && !Object.keys(x.analysis).length);
-      await file(shas, sid + '.games.txt', () => api.games(id), mergeGames, (x) => api.setGames(id, x, mergeGames), (x) => !x);
-      await file(shas, sid + '.reviews.txt', () => api.reviews(id), mergeReviews, (x) => api.setReviews(id, x, mergeReviews), (x) => !x.order.length);
+    const kinds = [['progress', mergeProgress, gatherProgress, api.progress, api.setProgress, (x) => !x.user && !Object.keys(x.monsters).length && !Object.keys(x.analysis).length], ['games', mergeGames, gatherGames, api.games, api.setGames, (x) => !x], ['reviews', mergeReviews, mergeReviews, api.reviews, api.setReviews, (x) => !x.order.length]];
+    for (const { id, sid } of api.everyone()) for (const [kind, merge, gather, read, write, empty] of kinds) {
+      // what was saved under this person's other ids comes along too; once it is safely under the kept id, it is tidied away
+      const olds = Object.keys(who.same).filter((old) => who.same[old] === sid).map((old) => old + '.' + kind + '.txt').filter((name) => shas[name]);
+      for (const name of olds) await write(id, await fetched(name), gather);
+      await file(shas, sid + '.' + kind + '.txt', () => read(id), merge, (x) => write(id, x, merge), empty);
+      for (const name of olds) try { await call(name, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Sync', sha: shas[name] }) }); delete st.files[name]; } catch (e) { /* another device did it, or next time */ }
     }
     return 'done';
   }
@@ -128,7 +169,7 @@ export function initSync(api) {
     setInterval(() => { if (st.key && !document.hidden && status !== 'trouble' && Date.now() - lastTry > 150000) now(); }, 30000);
   }
   return {
-    now, soon, on: () => !!st.key, status: () => ({ status, words, last: st.last }), key: () => st.key,
+    api, now, soon, on: () => !!st.key, status: () => ({ status, words, last: st.last }), key: () => st.key,
     supported: () => typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined',
     async connect(key) { st = { key: key.trim() }; keep(); const ok = await now(); if (!ok && status === 'trouble') { const w = words; st = {}; keep(); set('off', w); } return ok; },
     leave() { st = {}; keep(); clearTimeout(timer); timer = null; set('off'); },

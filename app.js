@@ -3,7 +3,7 @@
 import { Chess } from './vendor/chess.js';
 import { initReview } from './review.js';
 import { initHunt } from './hunt.js';
-import { initSync, mergeProgress, KEY_PAGE } from './sync.js';
+import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE } from './sync.js';
 import qrcode from './vendor/qrcode.js';
 import { crewSize, cores, share } from './crew.js';
 import { playerGames, NeedsSignIn, signIn, signOut, finishSignIn, signedIn, signedInAs } from './lichess.js';
@@ -738,6 +738,7 @@ async function wipe(id) {
   for (const k of keys) try { localStorage.removeItem('chesscoach.' + k); } catch (err) { /* nothing stored */ }
   await idb.drop(keys);
 }
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const cleanName = (t) => String(t || '').trim().slice(0, 24);
 function switchTo(id) {   // reopen as the other player: everything on the page then belongs to them
   if (busy() && !confirm('Games are still being checked. Switch player and stop? What is finished stays saved.')) return;
@@ -753,6 +754,7 @@ $('players').onclick = async (e) => {
   if (what === 'add') {
     const name = cleanName(prompt('Name of the new player:', ''));
     if (!name || (busy() && !confirm('Games are still being checked. Add a player and stop? What is finished stays saved.'))) return;
+    if (people.list.some((p) => sameName(p.name, name))) { alert('There is already a player called ' + name + '.'); return; }
     const id = 'p' + Date.now().toString(36);
     people.list.push({ id, name, sid: id + Math.random().toString(36).slice(2, 8), nameAt: Date.now() });
     people.now = id;
@@ -760,7 +762,17 @@ $('players').onclick = async (e) => {
     location.reload();
   } else if (what === 'rename') {
     const name = cleanName(prompt('Name for this player:', me.name));
-    if (name) { me.name = name; me.nameAt = Date.now(); savePeople(); drawPeople(); if (sync.on()) sync.soon(0); }
+    if (!name) return;
+    if (!/^player 1$/i.test(name) && people.list.some((p) => p !== me && sameName(p.name, name))) {
+      if (busy()) { alert('Games are still being checked. Try again when that is done.'); return; }
+      if (!confirm('There is already a player called ' + name + '. Combine the two into one? Everything from both is kept, but they can\'t be separated again.')) return;
+      me.name = name; me.nameAt = Date.now();
+      const all = known(people.list);
+      await sync.api.setPeople(mergePeople(all, all));
+      if (sync.on()) sync.soon(0);
+      return;
+    }
+    me.name = name; me.nameAt = Date.now(); savePeople(); drawPeople(); if (sync.on()) sync.soon(0);
   } else if (what === 'sync') {
     $('syncCard').hidden = !$('syncCard').hidden;
     drawSync();
@@ -780,10 +792,36 @@ $('players').onclick = async (e) => {
 const newSid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const blank = async (p) => !store.get('user', null, p.id) && !Object.keys(store.get('monsters', {}, p.id) || {}).length && !(await idb.get('games', p.id)) && !(await idb.get('reviews', p.id));
 let moved = false;
+function known(list) {   // these players, as sync.js wants them; acc is every account they have used, to recognise them by
+  for (const p of list) {
+    const u = store.get('user', null, p.id) || {};
+    if (!p.sid) p.sid = newSid();
+    p.acc = [...new Set([...(p.acc || []), ...accounts(u.cc).map((x) => 'c:' + x.toLowerCase()), ...accounts(u.li).map((x) => 'l:' + x.toLowerCase())])].sort();
+  }
+  savePeople();
+  return { gone: people.gone || [], same: people.same || {}, list: list.map((p) => ({ sid: p.sid, name: p.name, nameAt: p.nameAt || 0, acc: p.acc })).sort((x, y) => (x.sid < y.sid ? -1 : 1)) };
+}
+async function combine(all) {   // players here who turned out to be one person become one, keeping everything from each
+  people.same = all.same;
+  for (const p of people.list) if (all.same[p.sid]) p.sid = all.same[p.sid];
+  for (const sid of new Set(people.list.map((p) => p.sid))) {
+    const them = sid ? people.list.filter((p) => p.sid === sid) : [];
+    if (them.length < 2) continue;
+    const keep = them.find((p) => p.id === WHO) || them[0];
+    for (const p of them) if (p !== keep) {
+      await sync.api.setProgress(keep.id, sync.api.progress(p.id), gatherProgress);
+      await sync.api.setGames(keep.id, await sync.api.games(p.id), gatherGames);
+      await sync.api.setReviews(keep.id, await sync.api.reviews(p.id), mergeReviews);
+      if (people.spare === p.id) delete people.spare;
+      people.list = people.list.filter((x) => x !== p);
+      savePeople();
+      await wipe(p.id);
+    }
+  }
+}
 sync = initSync({
   show: () => { drawPeople(); drawSync(); },
   moved: () => moved,
-  adopt: (was, is) => { const p = people.list.find((x) => x.sid === was); if (p) p.sid = is; },
   everyone: () => people.list.map(({ id, sid }) => ({ id, sid })),
   // Who plays here. On a device joining the others, an unused "Player 1" steps aside for the people already there.
   async people(joining) {
@@ -791,17 +829,16 @@ sync = initSync({
       const used = [];
       for (const p of people.list) if (!(await blank(p) && /^Player 1$/.test(p.name))) used.push(p);
       people.spare = used.length ? null : people.list[0].id;
-      return { gone: people.gone || [], list: used.map((p) => ({ sid: p.sid || (p.sid = newSid()), name: p.name, nameAt: p.nameAt || 0 })) };
+      return known(used);
     }
-    for (const p of people.list) if (!p.sid) p.sid = newSid();
-    savePeople();
-    return { gone: people.gone || [], list: people.list.map((p) => ({ sid: p.sid, name: p.name, nameAt: p.nameAt || 0 })).sort((x, y) => (x.sid < y.sid ? -1 : 1)) };
+    return known(people.list);
   },
   async setPeople(all) {
     people.gone = all.gone;
+    await combine(all);
     for (const r of all.list) {
       const mine = people.list.find((p) => p.sid === r.sid);
-      if (mine) { mine.name = r.name; mine.nameAt = r.nameAt; } else people.list.push({ id: 'p' + Math.random().toString(36).slice(2, 10), sid: r.sid, name: r.name, nameAt: r.nameAt });
+      if (mine) { mine.name = r.name; mine.nameAt = r.nameAt; mine.acc = r.acc; } else people.list.push({ id: 'p' + Math.random().toString(36).slice(2, 10), sid: r.sid, name: r.name, nameAt: r.nameAt, acc: r.acc });
     }
     for (const p of people.list.slice()) {
       if (all.gone.includes(p.sid) || (people.spare === p.id && all.list.length)) { people.list = people.list.filter((x) => x !== p); await wipe(p.id); }
@@ -814,7 +851,7 @@ sync = initSync({
   },
   progress: (id) => (id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS } } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id) }),
   setProgress(id, x, merge) {
-    const all = merge(this.progress(id), x);   // something may have been added here while the other device's was arriving
+    const all = merge(sync.api.progress(id), x);   // something may have been added here while the other device's was arriving
     quiet = true;
     if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
     for (const k of ['user', 'solved', 'analysis', 'monsters']) if (all[k]) store.set(k, all[k], id);
@@ -851,8 +888,9 @@ function drawSync() {
       '<div class="row"><input id="syncKey" type="password" autocomplete="off" placeholder="github_pat_…" style="flex:1 1 200px;width:auto;margin:0"><button class="btn" type="button" data-sync="connect">Connect</button></div>' + (s.words ? '<p class="bad" style="margin:8px 0 0">' + esc(s.words) + '</p>' : '');
     return;
   }
+  const mine = people.list.find((p) => p.id === WHO), n = GAMES.length;
   const line = s.status === 'busy' ? 'Syncing…' : s.status === 'idle' ? 'Last synced ' + (s.last ? ago(s.last) : 'never') + '.' : s.words;
-  let h = '<h3>Sync devices</h3><p style="margin:0 0 10px"' + (s.status === 'trouble' ? ' class="bad"' : '') + '>' + esc(line) + '</p><div class="row"><button class="btn" type="button" data-sync="now">Sync now</button><button class="btn ghost" type="button" data-sync="add">' + (adding ? 'Hide the code' : 'Add another device') + '</button><button class="btn ghost" type="button" data-sync="off">Stop syncing here</button></div>';
+  let h = '<h3>Sync devices</h3><p style="margin:0 0 10px"' + (s.status === 'trouble' ? ' class="bad"' : '') + '>' + esc(line) + (mine ? ' ' + esc(mine.name) + ' has ' + many(n) + ' and ' + Object.keys(MONSTERS).length + ' monsters here; your other devices should show the same.' : '') + '</p><div class="row"><button class="btn" type="button" data-sync="now">Sync now</button><button class="btn ghost" type="button" data-sync="add">' + (adding ? 'Hide the code' : 'Add another device') + '</button><button class="btn ghost" type="button" data-sync="off">Stop syncing here</button></div>';
   if (adding) {
     const q = qrcode(0, 'M'); q.addData(joinLink()); q.make();
     h += '<div style="margin-top:14px"><p style="margin:0 0 8px">On the other device, point the camera at this code and open the link.</p><div class="qr">' + q.createSvgTag({ cellSize: 4, margin: 12, scalable: true }) + '</div><div class="row" style="margin-top:10px"><button class="btn ghost" type="button" data-sync="copy">Copy the link instead</button></div><p class="note">This code is the key to your saved progress. Only show it to your own devices, and don\'t post a picture of it.</p></div>';
@@ -894,6 +932,10 @@ if ($('tab-' + store.get('tab', 'report'))) openTab(store.get('tab', 'report'));
     showAll();
   }
   account();
+  for (const p of people.list) {   // accounts chosen before sync existed have no time: use when their games were loaded, so the newest wins
+    const u = store.get('user', null, p.id), g = u && !u.at && (await idb.get('games', p.id));
+    if (g && g.at) store.set('user', { ...u, at: g.at }, p.id);
+  }
   const join = /^#sync=([\w%]+)$/.exec(location.hash);   // a link or QR code from another of the family's devices
   if (join) {
     history.replaceState(null, '', location.pathname);
