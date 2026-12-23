@@ -545,18 +545,19 @@ function renderPuzzles() {
   const list = PUZZLES.filter((p) => filter === 'all' || p.cat === filter);
   if (pIndex >= list.length) pIndex = 0;
   const p = list[pIndex];
+  const prev = moveBefore(p.id);
   const cats = ['Missed mate', 'Winning move missed', 'Blunder'].filter((c) => PUZZLES.some((x) => x.cat === c));
   const solved = PUZZLES.filter((x) => SOLVED[x.id]).length;
   out.innerHTML = '<div class="puzzle"><div><div class="board" id="board"></div></div><div class="card">' +
     '<div class="row" style="justify-content:space-between"><h3 style="margin:0">Puzzle ' + (pIndex + 1) + ' of ' + list.length + '</h3>' +
     '<select id="pFilter" style="width:auto;margin:0"><option value="all">All (' + PUZZLES.length + ')</option>' + cats.map((c) => '<option' + (c === filter ? ' selected' : '') + '>' + c + '</option>').join('') + '</select></div>' +
     '<p style="margin:10px 0 4px"><span class="tag" style="margin:0">' + p.cat + '</span> ' + (SOLVED[p.id] ? '<span class="tag">solved</span>' : '') + '</p>' +
-    '<p><b>' + (p.g.color === 'white' ? 'White' : 'Black') + ' to move.</b> Find a better move than the one you played.</p>' +
+    '<p><b>' + (p.g.color === 'white' ? 'White' : 'Black') + ' to move.</b> ' + (prev ? esc(p.g.opp) + ' just played <b>' + esc(prev.san) + '</b> (marked on the board). ' : '') + 'Find a better move than the one you played.</p>' +
     '<p class="note">From your game vs ' + esc(p.g.opp) + ', ' + day(p.g.date) + ' (' + (SPEED[p.g.speed] || '') + ', move ' + (Math.floor(p.m.ply / 2) + 1) + '). You played <b>' + esc(p.m.san) + '</b>, which took your winning chances from ' + p.m.before + '% to ' + p.m.after + '%. <a href="' + esc(p.g.url) + '" target="_blank" rel="noopener">See the game</a></p>' +
     '<div class="verdict" id="verdict" aria-live="polite"></div>' +
     '<div class="row"><button class="btn ghost" type="button" id="pPrev">Previous</button><button class="btn ghost" type="button" id="pShow">Show answer</button><button class="btn" type="button" id="pNext">Next</button></div>' +
     '<p class="note">Solved ' + solved + ' of ' + PUZZLES.length + '. Tap a piece, then where it should go.</p></div></div>';
-  pState = { p, fen: p.m.fen, sel: null, targets: null, last: null, hint: null, done: false };
+  pState = { p, fen: p.m.fen, sel: null, targets: null, last: prev ? [prev.from, prev.to] : null, prev: prev ? [prev.from, prev.to] : null, hint: null, done: false };
   drawPuzzle();
   $('pFilter').onchange = () => { pIndex = 0; renderPuzzles(); };
   $('pPrev').onclick = () => { pIndex = (pIndex - 1 + list.length) % list.length; renderPuzzles(); };
@@ -577,6 +578,17 @@ function drawPuzzle() {
   el.onclick = (e) => { const b = e.target.closest('[data-sq]'); if (b) tapSquare(b.getAttribute('data-sq')); };
 }
 function say(text, cls) { const v = $('verdict'); v.textContent = text; v.className = 'verdict' + (cls ? ' ' + cls : ''); }
+// The opponent's move just before a mistake, with the position it was played in; id is "<game>:<ply>"
+function moveBefore(id) {
+  const k = id.lastIndexOf(':'), g = GAMES.find((x) => x.id === id.slice(0, k)), ply = +id.slice(k + 1);
+  if (!g || !(ply > 0)) return null;
+  const c = new Chess();
+  try {
+    for (let i = 0; i < ply - 1; i++) c.move(g.moves[i]);
+    const fen = c.fen(), m = c.move(g.moves[ply - 1]);
+    return { from: m.from, to: m.to, san: m.san, fen };
+  } catch (e) { return null; }
+}
 // Another move can be just as good as the engine's: ask Stockfish about the position after it
 async function judge(m, color, fenAfter) {
   checker = checker || new Engine();
@@ -598,14 +610,14 @@ async function tapSquare(sq) {
     if (uci === s.p.m.best) return solved('Correct! That\'s the engine\'s best move.');
     if (uci === s.p.m.played) {   // the move from the game is the mistake itself
       say('That\'s the move you played in the game. Look for something better.', 'no');
-      setTimeout(() => { if (!pState.done) { s.fen = s.p.m.fen; s.last = null; drawPuzzle(); } }, 1400);
+      setTimeout(() => { if (!pState.done) { s.fen = s.p.m.fen; s.last = s.prev; drawPuzzle(); } }, 1400);
       return;
     }
     say('Checking…', '');
     const { w, ok } = await judge(s.p.m, s.p.g.color, fenAfter);
     if (ok) return solved('Correct! ' + done.san + ' is as good as the engine\'s move.');
     say(done.san + ' isn\'t it: your winning chances would be ' + Math.round(w) + '%. Try again.', 'no');
-    setTimeout(() => { if (!pState.done) { s.fen = s.p.m.fen; s.last = null; drawPuzzle(); } }, 1400);
+    setTimeout(() => { if (!pState.done) { s.fen = s.p.m.fen; s.last = s.prev; drawPuzzle(); } }, 1400);
     return;
   }
   const p = c.get(sq);
@@ -628,7 +640,7 @@ let review = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null;
 try {
-  hunt = initHunt({ $, esc, store, boardHtml, judge, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
+  hunt = initHunt({ $, esc, store, boardHtml, judge, before: moveBefore, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }

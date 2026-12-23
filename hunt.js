@@ -46,7 +46,7 @@ export function initHunt(api) {
   }
   function top() {
     const r = rank(), n = total(), who = api.name();
-    return '<div class="h-bar"><h1>' + (who ? esc(who) + '\u2019s' + ' ' : '') + 'Monster Hunt</h1><button class="h-small icon" type="button" data-hunt="sound" aria-pressed="' + sound() + '" aria-label="Sound and voice">' + (sound() ? '🔊' : '🔇') + '</button><button class="h-small" type="button" data-hunt="leave">Grown-ups</button></div>' +
+    return '<div class="h-bar"><h1>' + (who ? esc(who) + '\u2019s' + ' ' : '') + 'Monster Hunt</h1><button class="h-small icon" type="button" data-hunt="sound" aria-pressed="' + sound() + '" aria-label="Sound">' + (sound() ? '🔊' : '🔇') + '</button><button class="h-small" type="button" data-hunt="leave">Grown-ups</button></div>' +
       '<div class="h-rank"><div class="h-badge" aria-hidden="true">' + r.icon + '</div><div><b>' + r.name + '</b><span>' + (r.next ? (r.next[0] - n) + ' more to be a ' + r.next[1] : 'You are the best there is!') + '</span><div class="h-track"><i style="width:' + Math.round(r.share * 100) + '%"></i></div></div></div>';
   }
   const mid = (id, mood, text, button) => '<div class="h-mid">' + drawMonster(id, 'big', mood) + '<p>' + text + '</p>' + (button || '') + '</div>';
@@ -75,18 +75,20 @@ export function initHunt(api) {
     const x = caught[id] ? { id, ...caught[id] } : all().find((y) => y.id === id);
     if (!x) return;
     fight = { x, again: !!caught[id], fen: x.fen, sel: null, targets: null, last: null, hint: null, hints: 0, misses: 0, done: false, wait: false, mood: '', say: rhyme(x.id, x.san), cls: '', fresh: true, party: false };
+    const f = fight, p = x.prev || api.before(x.id);
+    if (p) { x.prev = p; f.from = [p.from, p.to]; f.fen = p.fen; f.wait = true; }
     page = 'fight';
     draw();
     fight.fresh = false;
+    if (p) timer = setTimeout(() => { if (fight === f && page === 'fight') { f.fen = x.fen; f.last = f.from; f.wait = false; board(); play('move'); } }, 900);
     window.scrollTo(0, 0);
-    voice(rhyme(x.id, spoken(x.san)));
   }
   function drawFight() {
     const f = fight, x = f.x, left = 3 - f.hints;
     out.innerHTML = '<div class="h-fight"><div class="h-foe"><div class="' + (f.fresh ? 'enter' : f.mood === 'cheeky' ? 'shake' : '') + '">' + drawMonster(x.id, x.size, f.mood) + '</div><div class="h-bubble ' + f.cls + '" aria-live="polite"><em>' + nameOf(x.id) + '</em><span id="huntSay">' + esc(f.say) + '</span></div></div>' +
       '<div class="board" id="huntBoard"></div>' +
       '<div class="h-row"><button class="h-btn sun" type="button" data-hunt="hint"' + (left < 1 || f.done ? ' disabled' : '') + '>🔦 ' + (left > 1 ? 'Clue' : left === 1 ? 'Show me' : 'Play it!') + '</button><button class="h-btn sky" type="button" data-hunt="cave">Run away</button></div>' +
-      '<p class="h-help"><b>Find a better move to catch it!</b><br>You are ' + x.color + '. Your game v ' + esc(x.opp) + '.</p>' + (f.party ? party() : '') + '</div>';
+      '<p class="h-help">' + (x.prev ? esc(x.opp) + ' just played <b>' + esc(x.prev.san) + '</b> (marked on the board).<br>' : '') + '<b>Find a better move to catch it!</b><br>You are ' + x.color + '. Your game v ' + esc(x.opp) + '.</p>' + (f.party ? party() : '') + '</div>';
     board();
   }
   function party() {
@@ -100,7 +102,7 @@ export function initHunt(api) {
   function clue() {
     const f = fight, b = f.x.best, c = new Chess(f.x.fen), p = c.get(b.slice(0, 2));
     if (f.wait) return;
-    f.hints++; f.fen = f.x.fen; f.last = null; f.sel = null; f.targets = null;
+    f.hints++; f.fen = f.x.fen; f.last = f.from || null; f.sel = null; f.targets = null;
     if (f.hints === 1) { f.hint = null; speak('Clue: use your ' + (PIECE[p.type] || 'king') + (f.x.mateMissed ? '. There is a checkmate coming!' : '.'), '', ''); }
     else if (f.hints === 2) { f.hint = [b.slice(0, 2)]; speak('Clue: it\'s this one! Where should it go?', '', ''); }
     else { f.hint = [b.slice(0, 2), b.slice(2, 4)]; speak('It goes here. Now you play it!', '', ''); }
@@ -133,7 +135,7 @@ export function initHunt(api) {
       f.misses++;
       play('miss');
       speak(uci === x.played ? 'Ha! That\'s what you played last time. Try something new!' : ['Nope, not that one! Try again.', 'Hee hee, missed me! Have another go.', 'Close! But I\'m still here.'][f.misses % 3], 'no', 'cheeky');
-      timer = setTimeout(() => { if (fight === f && page === 'fight' && !f.done) { f.fen = x.fen; f.last = null; f.wait = false; f.mood = ''; drawFight(); } }, 1500);
+      timer = setTimeout(() => { if (fight === f && page === 'fight' && !f.done) { f.fen = x.fen; f.last = f.from || null; f.wait = false; f.mood = ''; drawFight(); } }, 1500);
       return;
     }
     const p = c.get(sq);
@@ -156,7 +158,6 @@ export function initHunt(api) {
       f.party = true;
       drawFight();
       play('win');
-      voice(f.why + ' You caught ' + nameOf(x.id) + '!' + (f.up ? ' You are now a ' + f.up + '!' : ''));
     }, 900);
   }
 
@@ -167,7 +168,7 @@ export function initHunt(api) {
     if (!sound()) return;
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      const notes = what === 'win' ? [523, 659, 784, 1047] : [262, 208];
+      const notes = what === 'win' ? [523, 659, 784, 1047] : what === 'move' ? [392] : [262, 208];
       notes.forEach((hz, i) => {
         const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + i * 0.11;
         o.type = what === 'win' ? 'triangle' : 'sine'; o.frequency.value = hz;
@@ -177,32 +178,19 @@ export function initHunt(api) {
     } catch (e) { /* no sound here */ }
   }
 
-  // The phone's own voice reads the rhymes, with moves in words ("bishop to D 5")
-  const spoken = (san) => (/^O-O/.test(san) ? 'castles' : (PIECE[(san[0] || '').toLowerCase()] && /^[NBRQ]/.test(san) ? PIECE[san[0].toLowerCase()] : san[0] === 'K' ? 'king' : 'pawn') + (() => { const t = san.match(/([a-h])([1-8])(?!.*[a-h][1-8])/); return t ? ' to ' + t[1].toUpperCase() + ' ' + t[2] : ''; })());
-  function voice(text) {
-    if (!sound() || !window.speechSynthesis) return;
-    try {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-GB'; u.pitch = 0.6; u.rate = 0.95;
-      speechSynthesis.speak(u);
-    } catch (e) { /* no voice here */ }
-  }
-  const hush = () => { try { speechSynthesis.cancel(); } catch (e) { /* none */ } };
-
   out.onclick = (e) => {
     const sq = e.target.closest('[data-sq]'), pick = e.target.closest('[data-pick]'), b = e.target.closest('[data-hunt]');
     if (sq) { tap(sq.getAttribute('data-sq')); return; }
     if (pick) { begin(pick.getAttribute('data-pick')); return; }
     if (!b) return;
     const what = b.getAttribute('data-hunt');
-    if (what === 'sound') { store.set('sound', !sound()); if (sound()) play('win'); else hush(); draw(); }
-    else if (what === 'leave') { hush(); page = 'cave'; fight = null; api.leave(); }
+    if (what === 'sound') { store.set('sound', !sound()); if (sound()) play('win'); draw(); }
+    else if (what === 'leave') { page = 'cave'; fight = null; api.leave(); }
     else if (what === 'swap') { skip += 3; draw(); }
     else if (what === 'hint') clue();
     else if (what === 'search') { api.search(); draw(); }
     else if (what === 'setup') api.setup();
-    else { hush(); page = what; fight = null; draw(); window.scrollTo(0, 0); }
+    else { page = what; fight = null; draw(); window.scrollTo(0, 0); }
   };
   return { draw: () => { if (page !== 'fight') draw(); }, progress: (did, n) => { const s = $('huntStatus'); if (s) s.textContent = 'Looking for monsters… ' + did + ' of ' + n + ' games'; } };
 }
