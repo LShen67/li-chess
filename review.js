@@ -6,6 +6,7 @@ import { Chess } from './vendor/chess.js';
 import { haveFull, downloadFull, removeFull, startFull } from './engine-full.js';
 import { crewSize, share } from './crew.js';
 import { gameByLink } from './lichess.js';
+import { story } from './story.js';
 
 /* ---------------- Reading a PGN ---------------- */
 
@@ -218,11 +219,11 @@ export function initReview(api) {
   }
   const idOf = (r) => { let h = 0; const s = r.played.map((m) => m.san).join(' '); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return 'g' + (h >>> 0).toString(36) + r.played.length; };
 
-  function label(i) {   // label move i once the positions either side of it are known
-    if (!R.ev[i] || !R.ev[i + 1] || !R.info[i]) return;
-    const prev = i ? R.cls[i - 1] : null;
-    R.cls[i] = classify({ fenBefore: R.fens[i], fenAfter: R.fens[i + 1], move: R.played[i], prev: i ? R.played[i - 1] : null, before: R.ev[i], after: R.ev[i + 1],
-      lines: R.info[i].lines, inBook: i + 1 <= R.bookTo, prevGave: prev ? prev.loss : 0 });
+  function label(i, r = R) {   // label move i once the positions either side of it are known
+    if (!r.ev[i] || !r.ev[i + 1] || !r.info[i]) return;
+    const prev = i ? r.cls[i - 1] : null;
+    r.cls[i] = classify({ fenBefore: r.fens[i], fenAfter: r.fens[i + 1], move: r.played[i], prev: i ? r.played[i - 1] : null, before: r.ev[i], after: r.ev[i + 1],
+      lines: r.info[i].lines, inBook: i + 1 <= r.bookTo, prevGave: prev ? prev.loss : 0 });
   }
 
   async function analyse(depth) {
@@ -289,9 +290,29 @@ export function initReview(api) {
   }
   function status(text, share) { $('rvStatus').textContent = (batch ? batch.say : '') + text; if (share != null) $('rvBar').style.width = Math.round(share * 100) + '%'; }
 
+  const bestAt = (r, i) => { const l = r.info[i] && r.info[i].lines[0]; return l && l.pv && l.pv.length ? sanLine(r.fens[i], l.pv, 1).replace(/^\d+(\.|…) /, '') : ''; };
+  const tale = (r) => { try { return story(r, (i) => bestAt(r, i)); } catch (e) { return ''; } };   // the game in a sentence or two
+  // Reviews saved before there were summaries get theirs, quietly, once
+  async function writeTales() {
+    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null) : [];
+    if (!todo.length || batch || (R && !R.done)) return;
+    const done = {};
+    for (const id of todo) {
+      const it = all.items[id], r = await prepare(it.moves, it.meta, it.clocks);
+      if (r.error) { done[id] = ''; continue; }
+      r.ev = it.ev; r.info = it.info;
+      for (let i = 0; i < r.played.length; i++) label(i, r);
+      done[id] = tale(r);
+      await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
+    }
+    const now = await idb.get('reviews');   // it may have changed meanwhile
+    for (const id of Object.keys(done)) if (now.items[id] && now.items[id].sum == null) now.items[id].sum = done[id];
+    await idb.set('reviews', now);
+    recent();
+  }
   async function save(r) {   // true if it is safely on this device
     const all = (await idb.get('reviews')) || { order: [], items: {} }, id = idOf(r);
-    all.items[id] = { at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, ev: r.ev, info: r.info };
+    all.items[id] = { at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, sum: tale(r), ev: r.ev, info: r.info };
     all.order = [id, ...all.order.filter((x) => x !== id)].slice(0, KEEP);
     for (const k of Object.keys(all.items)) if (!all.order.includes(k)) delete all.items[k];
     const ok = !!(await idb.set('reviews', all));
@@ -302,7 +323,7 @@ export function initReview(api) {
     const all = (await idb.get('reviews')) || { order: [], items: {} };
     const chip = (id) => {
       const m = all.items[id].meta;
-      return '<button type="button" class="rv-chip" data-open="' + id + '">' + esc((m.white || 'White') + ' v ' + (m.black || 'Black')) + (m.date ? ' · ' + esc(m.date) : '') + '</button>';
+      return '<button type="button" class="rv-chip" data-open="' + id + '"><b>' + esc((m.white || 'White') + ' v ' + (m.black || 'Black')) + (m.date ? ' · ' + esc(m.date) : '') + '</b>' + (all.items[id].sum ? '<span>' + esc(all.items[id].sum) + '</span>' : '') + '</button>';
     };
     const when = (id) => all.items[id].meta.date || new Date(all.items[id].at).toISOString().slice(0, 10), list = all.order.slice().sort((a, b) => (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));   // latest game first
     const rest = list.slice(6);
@@ -399,12 +420,12 @@ export function initReview(api) {
     const mine = [user.li, user.cc].join(' ').split(/[\s,;]+/).filter(Boolean).map((x) => x.toLowerCase());
     const me = mine.includes((h.Black || '').toLowerCase()) ? 'b' : 'w';
     start(p.moves, { white: h.White || 'White', black: h.Black || 'Black', whiteElo: h.WhiteElo || '', blackElo: h.BlackElo || '', result: h.Result || '',
-      date: (h.UTCDate || h.Date || '').replace(/\./g, '-').replace(/-\?\?/g, ''), opening: h.Opening || '', me }, p.clocks);
+      date: (h.UTCDate || h.Date || '').replace(/\./g, '-').replace(/-\?\?/g, ''), opening: h.Opening || '', how: /time/i.test(h.Termination || '') ? 'time' : '', me }, p.clocks);
   }
   function argsOf(g) {
     const user = store.get('user', {}) || {}, name = g.me || String((g.src === 'Lichess' ? user.li : user.cc) || 'You').split(/[\s,;]+/)[0], w = g.color === 'white';
     return [g.moves, { white: w ? name : g.opp, black: w ? g.opp : name, whiteElo: w ? g.myRating : g.oppRating, blackElo: w ? g.oppRating : g.myRating,
-      result: g.result === 'draw' ? '1/2-1/2' : (g.result === 'win') === w ? '1-0' : '0-1', date: new Date(g.date).toISOString().slice(0, 10), opening: g.openingFull || '', me: w ? 'w' : 'b', gid: g.id }, g.clocks || []];
+      result: g.result === 'draw' ? '1/2-1/2' : (g.result === 'win') === w ? '1-0' : '0-1', date: new Date(g.date).toISOString().slice(0, 10), opening: g.openingFull || '', how: g.how, me: w ? 'w' : 'b', gid: g.id }, g.clocks || []];
   }
   const fromGame = (g) => start(...argsOf(g));
 
@@ -437,6 +458,9 @@ export function initReview(api) {
       '<span class="rv-clock">' + lastClock(side) + '</span>';
     $('rvTop').innerHTML = player(r.flip ? 'w' : 'b');
     $('rvBottom').innerHTML = player(r.flip ? 'b' : 'w');
+    const t = r.done ? tale(r) : '';
+    $('rvStory').hidden = !t;
+    $('rvStory').textContent = t;
     drawCoach(); drawGraph(); drawSummary(); drawMoves();
     $('rvDeepBox').hidden = !r.done;
   }
@@ -619,6 +643,6 @@ export function initReview(api) {
     $('rvPickWrap').hidden = $('rvManyWrap').hidden = !list.length;
     $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' v ' + esc(g.opp) + ' (' + (g.oppRating || '?') + ') · ' + g.src + ' · ' + esc(g.opening) + '</option>').join('');
   }
-  recent();
+  recent().then(() => setTimeout(writeTales, 1500));
   return { fillPick, shown: () => { fillPick(); if (R) drawGraph(); }, state: () => R, busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

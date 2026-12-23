@@ -96,7 +96,8 @@
   textarea { display: block; width: 100%; margin-top: 4px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); resize: vertical; }
   #rvSetup .rv-fold { display: none; } #rvSetup.folded .rv-fold { display: flex; } #rvSetup.folded .rv-form { display: none; }
   #rvRecent summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; padding: 10px 0; }
-  .rv-chip { border: 0; border-radius: 999px; padding: 6px 12px; background: var(--tagbg); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .rv-chip { display: block; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 10px 12px; background: var(--tagbg); color: var(--ink); font-size: 14px; }
+  .rv-chip b { display: block; color: var(--accent); font-size: 14px; } .rv-chip span { display: block; margin-top: 3px; font-size: 13px; }
   .rv { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 14px; }
   @media (max-width: 860px) { .rv { grid-template-columns: minmax(0, 1fr); } }
   .rv-left, .rv-right { min-width: 0; }
@@ -221,6 +222,7 @@
       <p class="note" id="rvStatus" aria-live="polite">Stockfish checks every move on this device. "Fast" checks several positions at once; the phone may get warm, so plug it in for long reviews.</p>
     </div>
     <div id="rvOut" hidden>
+      <p class="card" id="rvStory" style="margin:14px 0 0" hidden></p>
       <div class="rv">
         <div class="rv-left">
           <div class="rv-player" id="rvTop"></div>

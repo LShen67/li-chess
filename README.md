@@ -14,6 +14,8 @@ A player can have Chess.com and Lichess usernames, several of each (separated by
 
 Only rapid and classical games are used; blitz, bullet and correspondence are left out before counting.
 
+Each review has a one- or two-sentence summary (`story.js`), written by rules from the engine's results: who won and how, whether anyone let a win go, and the move that decided it. No AI service is used.
+
 Reviews are saved on the device (the last 100). Several games can be reviewed in one go, each saved as it finishes.
 
 Speed: reviews and mistake checks run several engines side by side, each taking the next position or game (`crew.js`): all cores but one, half, or one, as chosen on the page; at most three full engines, because of memory.
