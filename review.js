@@ -5,6 +5,7 @@
 import { Chess } from './vendor/chess.js';
 import { haveFull, downloadFull, removeFull, startFull } from './engine-full.js';
 import { crewSize, share } from './crew.js';
+import { gameByLink } from './lichess.js';
 
 /* ---------------- Reading a PGN ---------------- */
 
@@ -335,9 +336,12 @@ export function initReview(api) {
     show(r);
     analyse(depth);
   }
-  function fromPgn() {
-    const text = $('rvPgn').value.trim();
+  async function fromPgn() {
+    let text = $('rvPgn').value.trim();
     if (!text) { status('Paste a game first: the PGN text from Lichess or Chess.com.', 0); return; }
+    try {
+      if (/lichess\.org\//.test(text) && !/\s/.test(text)) { status('Fetching the game from Lichess…', 0); text = (await gameByLink(text)) || text; }
+    } catch (e) { status(e instanceof TypeError ? 'Lichess didn\'t return that game. Check the link, and your connection.' : e.message, 0); return; }
     const p = parsePgn(text), h = p.headers, user = store.get('user', {}) || {};
     const mine = [user.li, user.cc].filter(Boolean).map((x) => x.toLowerCase());
     const me = mine.includes((h.Black || '').toLowerCase()) ? 'b' : 'w';

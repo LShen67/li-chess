@@ -156,6 +156,8 @@
       <div><button class="btn" id="load" type="button">Load my games</button></div>
     </div>
     <p class="note" id="loadStatus" aria-live="polite"></p>
+    <button class="btn" type="button" id="liSign" style="margin-top:8px" hidden>Sign in with Lichess</button>
+    <p class="note row" id="liAccount" hidden><span id="liName"></span><button class="btn ghost" type="button" id="liOut">Sign out</button></p>
   </section>
 
   <nav class="tabs" aria-label="Sections">
@@ -190,7 +192,7 @@
       <div class="rv-fold row" style="justify-content:space-between"><span class="sub">Review a game move by move.</span><button class="btn ghost" type="button" id="rvAgain">Review another game</button></div>
       <div class="rv-form">
         <h3>Review a game move by move</h3>
-        <label>Paste the game (PGN from Lichess or Chess.com)<textarea id="rvPgn" rows="4" spellcheck="false" autocapitalize="off" placeholder='[White "…"] [Black "…"]  1. e4 c5 2. Nf3 …'></textarea></label>
+        <label>Paste a Lichess game link, or the game itself (PGN)<textarea id="rvPgn" rows="4" spellcheck="false" autocapitalize="off" placeholder='https://lichess.org/…   or   1. e4 c5 2. Nf3 …'></textarea></label>
         <div class="row" style="margin-top:10px; align-items:flex-end">
           <label style="min-width:190px">How deep<select id="rvDepth"><option value="12">Quick (depth 12)</option><option value="16" selected>Deep (depth 16)</option><option value="20">Deepest (depth 20, slow)</option><option value="24">Maximum (depth 24, very slow)</option></select></label>
           <label style="min-width:230px">Engine<select id="rvEngine"><option value="lite">Standard (built in)</option><option value="full">Full strength (99 MB, once)</option></select></label>

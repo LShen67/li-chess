@@ -3,6 +3,7 @@
 import { Chess } from './vendor/chess.js';
 import { initReview } from './review.js';
 import { crewSize, cores, share } from './crew.js';
+import { playerGames, NeedsSignIn, signIn, signOut, finishSignIn, signedIn, signedInAs } from './lichess.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -143,11 +144,7 @@ async function loadChessCom(user, max, progress) {
 }
 
 async function loadLichess(user, max, progress) {
-  const url = 'https://lichess.org/api/games/user/' + encodeURIComponent(user) + '?max=' + max + '&moves=true&clocks=true&evals=true&opening=true';
-  const r = await fetch(url, { headers: { Accept: 'application/x-ndjson' } });
-  if (r.status === 404) throw new Error('Lichess has no player called "' + user + '", or it refused the download from this network');
-  if (r.status === 429) throw new Error('Lichess asked us to slow down; try again in a minute');
-  if (!r.ok) throw new Error('Lichess answered ' + r.status + '; try again later');
+  const r = await playerGames(user, max);
   const out = [], reader = r.body.getReader(), dec = new TextDecoder();
   let buf = '';
   const take = (line) => { if (line.trim()) { const n = normLichess(JSON.parse(line), user); if (n) out.push(n); } };
@@ -624,10 +621,12 @@ async function loadGames() {
   store.set('user', { cc, li, max });
   $('load').disabled = true;
   const say2 = (t) => { $('loadStatus').textContent = t; };
+  $('liSign').hidden = true;
   const got = [], problems = [];
   for (const [name, fn, user] of [['Chess.com', loadChessCom, cc], ['Lichess', loadLichess, li]]) {
     if (!user) continue;
     try { got.push(...await fn(user, max, say2)); } catch (e) {
+      if (e instanceof NeedsSignIn) { $('liSign').hidden = false; account(); }
       // a network or security block (no answer at all) shows up as a TypeError from fetch
       problems.push(e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message);
     }
@@ -647,6 +646,12 @@ document.querySelector('.tabs').onclick = (e) => {
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === 'tab-' + b.getAttribute('data-tab'));
   if (b.getAttribute('data-tab') === 'review' && review) review.shown();
 };
+function account() {
+  $('liAccount').hidden = !signedIn();
+  $('liName').textContent = 'Signed in to Lichess' + (signedInAs() ? ' as ' + signedInAs() : '');
+}
+$('liSign').onclick = () => { $('loadStatus').textContent = 'Opening Lichess…'; signIn({ load: true }); };
+$('liOut').onclick = async () => { await signOut(); account(); $('loadStatus').textContent = 'Signed out of Lichess.'; };
 $('load').onclick = loadGames;
 $('change').onclick = () => showSetup(true);
 $('analyse').onclick = analyseRecent;
@@ -661,6 +666,13 @@ for (const id of ['cc', 'li']) $(id).addEventListener('keydown', (e) => { if (e.
     $('loadStatus').textContent = GAMES.length + ' games, loaded ' + day(saved.at) + '. Tap Load my games for the latest.';
     showSetup(false, summary(saved.at));
     showAll();
+  }
+  account();
+  const back = await finishSignIn();   // returning from Lichess's sign-in page
+  if (back) {
+    account();
+    if (!back.ok) { showSetup(true); $('loadStatus').textContent = back.why; $('liSign').hidden = false; }
+    else if (back.then && back.then.load) loadGames();
   }
 })();
 window.chessCoachDebug = { review: () => review && review.state(), puzzles: () => PUZZLES.map((p) => ({ id: p.id, fen: p.m.fen, best: p.m.best, played: p.m.played, cat: p.cat })) };   // for the tests
