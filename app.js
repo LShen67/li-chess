@@ -198,8 +198,11 @@ function wdlRow(label, s, extra) {
 }
 const wdlHead = (first) => '<tr><th>' + first + '</th><th class="num">Games</th><th class="num">Won / drawn / lost</th><th class="num">Score</th></tr>';
 
-// One chart per site: Lichess and Chess.com ratings are different scales, so they never share a line
-const ratingCharts = (games) => [...groupBy(games, (g) => g.src)].sort((a, b) => b[1].length - a[1].length).map(([site, list]) => ratingChart(list, site)).join('');
+// One chart per account: every site, and every account on it, has a rating of its own, so they never share a line
+function ratingCharts(games) {
+  const sets = [...groupBy(games, (g) => g.src + '|' + String(g.me || '').toLowerCase())].map(([, list]) => list).sort((a, b) => b.length - a.length);
+  return sets.map((list) => { const { src, me } = list[0]; return ratingChart(list, src + (me && sets.filter((x) => x[0].src === src).length > 1 ? ' as ' + me : '')); }).join('');
+}
 function ratingChart(games, site) {
   const bySpeed = groupBy(games, (g) => g.speed);
   let main = null;
@@ -210,7 +213,7 @@ function ratingChart(games, site) {
   const rs = pts.map((g) => g.myRating), lo = Math.min(...rs), hi = Math.max(...rs), t0 = pts[0].date, t1 = pts[pts.length - 1].date || t0 + 1;
   const x = (t) => P + (W - 2 * P) * (t - t0) / Math.max(1, t1 - t0), y = (r) => H - P - (H - 2 * P) * (r - lo) / Math.max(1, hi - lo);
   const d = pts.map((g, i) => (i ? 'L' : 'M') + x(g.date).toFixed(1) + ' ' + y(g.myRating).toFixed(1)).join(' ');
-  return '<div class="card wide"><h3>' + SPEED[main] + ' rating on ' + site + ', last ' + pts.length + ' games</h3><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Rating over time">' +
+  return '<div class="card wide"><h3>' + SPEED[main] + ' rating on ' + esc(site) + ', last ' + pts.length + ' games</h3><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Rating over time">' +
     '<path class="ln" d="' + d + '"/><text x="2" y="' + (y(hi) + 4) + '">' + hi + '</text><text x="2" y="' + (y(lo) + 4) + '">' + lo + '</text>' +
     '<text x="' + P + '" y="' + (H - 4) + '">' + day(t0) + '</text><text x="' + (W - P) + '" y="' + (H - 4) + '" text-anchor="end">' + day(t1) + '</text></svg>' +
     '<p class="note">Now ' + rs[rs.length - 1] + ' (' + (rs[rs.length - 1] - rs[0] >= 0 ? '+' : '') + (rs[rs.length - 1] - rs[0]) + ' over these games).</p></div>';
@@ -630,7 +633,11 @@ function summary(at) {
   const cc = $('cc').value.trim(), li = $('li').value.trim();
   return [cc ? 'Chess.com: ' + cc : '', li ? 'Lichess: ' + li : ''].filter(Boolean).join(' · ') + ' · ' + many(GAMES.length) + ', loaded ' + day(at);
 }
+// A box can hold several usernames ("name1, name2"): one player, several accounts
+const accounts = (text) => { const seen = new Set(); return String(text || '').split(/[\s,;]+/).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())); };
+const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 async function loadGames() {
+  for (const id of ['cc', 'li']) $(id).value = accounts($(id).value).join(', ');
   const cc = $('cc').value.trim(), li = $('li').value.trim(), max = +$('max').value;
   if (!cc && !li) { $('loadStatus').textContent = 'Type at least one username.'; return; }
   store.set('user', { cc, li, max });
@@ -639,22 +646,29 @@ async function loadGames() {
   $('liSign').hidden = true;
   const got = [], problems = [], before = await idb.get('games');
   let fresh = 0;
-  for (const [name, fn, user] of [['Chess.com', loadChessCom, cc], ['Lichess', loadLichess, li]]) {
-    if (!user) continue;
-    try { const list = await fn(user, max, say2); got.push(...list); fresh += list.length; } catch (e) {
-      // one site failing must not lose what it gave last time
-      if (before && before.games && (name === 'Lichess' ? before.li : before.cc) === user) got.push(...before.games.filter((g) => g.src === name && SPEEDS.includes(g.speed)));
+  const jobs = [...accounts(cc).map((u) => ['Chess.com', loadChessCom, u]), ...accounts(li).map((u) => ['Lichess', loadLichess, u])];
+  for (const [name, fn, user] of jobs) {   // one at a time, as both sites ask
+    try {
+      const list = await fn(user, max, say2);
+      for (const g of list) g.me = user;
+      got.push(...list);
+      fresh += list.length;
+    } catch (e) {
+      // one account failing must not lose what it gave last time
+      if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && SPEEDS.includes(g.speed)));
       if (e instanceof NeedsSignIn) { $('liSign').hidden = false; account(); }
       // a network or security block (no answer at all) shows up as a TypeError from fetch
-      problems.push(e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message);
+      const why = e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message;
+      if (!problems.includes(why)) problems.push(why);
     }
   }
   $('load').disabled = false;
   if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games found.'); return; }
-  GAMES = got.sort((a, b) => b.date - a.date).slice(0, max);   // the latest across both sites
+  const ids = new Set();   // a game between two of the player's own accounts comes twice: keep one
+  GAMES = got.sort((a, b) => b.date - a.date).filter((g) => !ids.has(g.id) && ids.add(g.id)).slice(0, max);   // the latest across all accounts
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear what is saved here when space runs low
   await idb.set('games', { games: GAMES, at: Date.now(), cc, li });
-  say2('Loaded ' + many(GAMES.length) + ' just now.' + (problems.length ? ' ' + problems.join('. ') + '.' + (got.length > fresh ? ' Its games from last time are still here.' : '') : ''));
+  say2('Loaded ' + many(GAMES.length) + ' just now.' + (problems.length ? ' ' + problems.join('. ') + '.' + (got.length > fresh ? ' Games from last time are still here.' : '') : ''));
   if (!problems.length) showSetup(false, summary(Date.now()));
   showAll();
 }

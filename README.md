@@ -10,7 +10,7 @@ Lichess (`lichess.js`): its API refuses a player's game list to web pages that a
 
 Players: several people can share a device; each has their own accounts, games, mistakes, puzzles and reviews (the storage keys end in `@<player id>`; the first player's have no ending).
 
-A player can have a Chess.com and a Lichess username: the games are mixed, with one rating chart per site. If one site fails to load, its earlier games are kept.
+A player can have Chess.com and Lichess usernames, several of each (separated by commas): the games are mixed, with one rating chart per account. If one account fails to load, its earlier games are kept.
 
 Only rapid and classical games are used; blitz, bullet and correspondence are left out before counting.
 

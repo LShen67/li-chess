@@ -396,13 +396,13 @@ export function initReview(api) {
       if (/lichess\.org\//.test(text) && !/\s/.test(text)) { status('Fetching the game from Lichess…', 0); text = (await gameByLink(text)) || text; }
     } catch (e) { status(e instanceof TypeError ? 'Lichess didn\'t return that game. Check the link, and your connection.' : e.message, 0); return; }
     const p = parsePgn(text), h = p.headers, user = store.get('user', {}) || {};
-    const mine = [user.li, user.cc].filter(Boolean).map((x) => x.toLowerCase());
+    const mine = [user.li, user.cc].join(' ').split(/[\s,;]+/).filter(Boolean).map((x) => x.toLowerCase());
     const me = mine.includes((h.Black || '').toLowerCase()) ? 'b' : 'w';
     start(p.moves, { white: h.White || 'White', black: h.Black || 'Black', whiteElo: h.WhiteElo || '', blackElo: h.BlackElo || '', result: h.Result || '',
       date: (h.UTCDate || h.Date || '').replace(/\./g, '-').replace(/-\?\?/g, ''), opening: h.Opening || '', me }, p.clocks);
   }
   function argsOf(g) {
-    const user = store.get('user', {}) || {}, name = (g.src === 'Lichess' ? user.li : user.cc) || 'You', w = g.color === 'white';
+    const user = store.get('user', {}) || {}, name = g.me || String((g.src === 'Lichess' ? user.li : user.cc) || 'You').split(/[\s,;]+/)[0], w = g.color === 'white';
     return [g.moves, { white: w ? name : g.opp, black: w ? g.opp : name, whiteElo: w ? g.myRating : g.oppRating, blackElo: w ? g.oppRating : g.myRating,
       result: g.result === 'draw' ? '1/2-1/2' : (g.result === 'win') === w ? '1-0' : '0-1', date: new Date(g.date).toISOString().slice(0, 10), opening: g.openingFull || '', me: w ? 'w' : 'b', gid: g.id }, g.clocks || []];
   }
