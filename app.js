@@ -2,6 +2,7 @@
 // and puzzles made from those mistakes. Everything stays in this browser (IndexedDB + localStorage).
 import { Chess } from './vendor/chess.js';
 import { initReview } from './review.js';
+import { crewSize, cores, share } from './crew.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -272,7 +273,9 @@ class Engine {
     this.listeners = [];
     this.w.onmessage = (e) => { const line = String(e.data); for (const f of this.listeners.slice()) f(line); };
     this.chain = this.cmd('uci', (l) => l === 'uciok').then(() => this.cmd('isready', (l) => l === 'readyok'));
-    this.ready = Promise.race([this.chain, new Promise((_, no) => { this.w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); no(new Error(e.message || 'the engine stopped')); }; })]);
+    this.died = new Promise((_, no) => { this.w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); no(new Error(e.message || 'the engine stopped')); }; });
+    this.died.catch(() => {});
+    this.ready = Promise.race([this.chain, this.died]);
     this.ready.catch(() => {});
   }
   cmd(c, until) {
@@ -392,6 +395,26 @@ async function analyseGame(g, engine, onPly, stopped) {
   return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth: g.evals ? 'lichess' : DEPTH };
 }
 
+/* ---------------- Phone power ---------------- */
+
+// Keep the screen on while something runs: a phone that sleeps pauses it
+let awake = null, wantAwake = false;
+async function stayAwake(on) {
+  wantAwake = on;
+  try {
+    if (on && navigator.wakeLock && !awake) awake = await navigator.wakeLock.request('screen');
+    if (!on && awake) { const a = awake; awake = null; await a.release(); }
+  } catch (e) { /* not available */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && wantAwake) { awake = null; stayAwake(true); } });
+const powers = document.querySelectorAll('.power');   // one choice, offered on both tabs that use the engine
+for (const p of powers) {
+  const n = cores();
+  p.innerHTML = '<option value="fast">Fast: ' + crewSize('fast') + ' of ' + n + ' cores</option><option value="half">Balanced: ' + crewSize('half') + ' cores</option><option value="gentle">Gentle: 1 core, saves battery</option>';
+  p.value = store.get('power', 'fast');
+  p.onchange = () => { store.set('power', p.value); for (const q of powers) q.value = p.value; };
+}
+
 /* ---------------- Mistakes tab ---------------- */
 
 let GAMES = [], running = false, stopFlag = false;
@@ -431,30 +454,34 @@ async function analyseRecent() {
   if (!todo.length) { $('anStatus').textContent = 'The last ' + n + ' games are already checked.'; renderMistakes(); renderPuzzles(); return; }
   running = true; stopFlag = false;
   $('analyse').disabled = true; $('stop').disabled = false;
-  const engine = new Engine();
-  const t0 = Date.now();
+  let crew = Array.from({ length: Math.min(todo.length, crewSize(store.get('power', 'fast'))) }, () => new Engine());
+  const all = crew.slice(), t0 = Date.now(), part = todo.map(() => 0);
+  stayAwake(true);
+  const show = () => {
+    const frac = part.reduce((a, b) => a + b, 0) / todo.length, did = part.filter((x) => x === 1).length;
+    $('bar').style.width = Math.round(frac * 100) + '%';
+    const left = frac > 0.02 ? Math.round((Date.now() - t0) / frac * (1 - frac) / 1000) : null;
+    $('anStatus').textContent = did + ' of ' + todo.length + ' games checked' + (crew.length > 1 ? ', ' + crew.length + ' at a time' : '') + (left != null ? ' · about ' + (left > 90 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '');
+  };
   try {
-    for (let k = 0; k < todo.length; k++) {
+    show();
+    crew = await share(crew, todo.length, async (engine, k) => {
       const g = todo[k];
-      const show = (i, total) => {
-        const frac = (k + (i || 0) / (total || 1)) / todo.length;
-        $('bar').style.width = Math.round(frac * 100) + '%';
-        const left = frac > 0.02 ? Math.round((Date.now() - t0) / frac * (1 - frac) / 1000) : null;
-        $('anStatus').textContent = 'Game ' + (k + 1) + ' of ' + todo.length + ': vs ' + g.opp + ', ' + day(g.date) + (left != null ? ' · about ' + (left > 90 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '');
-      };
-      show(0, 1);
-      const res = await analyseGame(g, engine, show, () => stopFlag);
-      if (!res) break;
+      const res = await analyseGame(g, engine, (i, total) => { part[k] = Math.min(0.99, i / total); show(); }, () => stopFlag);
+      if (!res) return;
+      part[k] = 1;
       ANALYSIS[g.id] = res;
       store.set('analysis', ANALYSIS);
+      show();
       renderMistakes();
-    }
+    }, () => stopFlag);
     $('anStatus').textContent = stopFlag ? 'Stopped. Checked games are kept; tap Check my games to carry on.' : 'Done: ' + GAMES.filter((g) => ANALYSIS[g.id]).length + ' games checked.';
     if (!stopFlag) $('bar').style.width = '100%';
   } catch (e) {
     $('anStatus').textContent = 'Stockfish stopped unexpectedly: ' + e.message;
   } finally {
-    engine.w.terminate();
+    for (const e of all) e.w.terminate();
+    stayAwake(false);
     running = false;
     $('analyse').disabled = false; $('stop').disabled = true;
     renderMistakes(); renderPuzzles();
@@ -579,7 +606,7 @@ function solved(text) {
 /* ---------------- Start-up ---------------- */
 
 let review = null;
-try { review = initReview({ $, esc, Engine, boardHtml, endEval, idb, store, games: () => GAMES }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
+try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 function showAll() { renderReport(GAMES); renderMistakes(); renderPuzzles(); if (review) review.fillPick(); }
 // once games are loaded, the form folds to one line (it takes the whole screen on a phone)
 function showSetup(open, text) {

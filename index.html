@@ -173,6 +173,7 @@
       <p class="sub" style="margin:0 0 10px">Stockfish (the strongest free chess engine) runs on this device and checks every move of your most recent games. It finds blunders, missed mates and winning positions that slipped away, and turns them into puzzles.</p>
       <div class="row">
         <label style="min-width:180px">Games to check<select id="nAnalyse"><option value="10">Last 10</option><option value="20" selected>Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option></select></label>
+        <label style="min-width:190px">Speed<select class="power"></select></label>
         <button class="btn" id="analyse" type="button">Check my games</button>
         <button class="btn ghost" id="stop" type="button" disabled>Stop</button>
       </div>
@@ -193,6 +194,7 @@
         <div class="row" style="margin-top:10px; align-items:flex-end">
           <label style="min-width:190px">How deep<select id="rvDepth"><option value="12">Quick (depth 12)</option><option value="16" selected>Deep (depth 16)</option><option value="20">Deepest (depth 20, slow)</option><option value="24">Maximum (depth 24, very slow)</option></select></label>
           <label style="min-width:230px">Engine<select id="rvEngine"><option value="lite">Standard (built in)</option><option value="full">Full strength (99 MB, once)</option></select></label>
+          <label style="min-width:190px">Speed<select class="power"></select></label>
           <button class="btn" id="rvGo" type="button">Review this game</button>
         </div>
         <div class="row" id="rvEngineBox" style="margin-top:10px" hidden><span class="note" style="margin:0" id="rvEngineText" aria-live="polite"></span><button class="btn ghost" type="button" id="rvEngineGet">Download 99 MB</button><button class="btn ghost" type="button" id="rvEngineDrop">Remove it</button></div>
@@ -201,7 +203,7 @@
       </div>
       <div class="progress"><i id="rvBar"></i></div>
       <button class="btn ghost" type="button" id="rvStop" style="float:right; margin:8px 0 0 10px" hidden>Stop</button>
-      <p class="note" id="rvStatus" aria-live="polite">Stockfish checks every move on this device. A 40-move game takes a few minutes at "Deep", longer on a phone.</p>
+      <p class="note" id="rvStatus" aria-live="polite">Stockfish checks every move on this device. "Fast" checks several positions at once; the phone may get warm, so plug it in for long reviews.</p>
     </div>
     <div id="rvOut" hidden>
       <div class="rv">

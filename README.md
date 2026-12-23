@@ -6,4 +6,6 @@
 - **Mistakes** and **Puzzles:** Stockfish finds your mistakes, and they become puzzles.
 - **Review:** paste a PGN or pick a loaded game; every move is checked and labelled (`review.js`; the rules are on the page). An optional full-size Stockfish (99 MB, `engine-full.js`) is downloaded once per device from unpkg.com, checked by SHA-256 and kept in the browser.
 
+Speed: reviews and mistake checks run several engines side by side, each taking the next position or game (`crew.js`): all cores but one, half, or one, as chosen on the page; at most three full engines, because of memory.
+
 Games, reviews and usernames stay on the device: this repository holds only the app. It used to live inside [my-news](https://github.com/LShen67/my-news) at `/my-news/chess/`; it has its own address because a browser won't offer to install an app that sits inside another installed app's address range. Licences: `LICENSES.md`.

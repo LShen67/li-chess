@@ -4,6 +4,7 @@
 // described on the page); the win-chance scale and the accuracy formula are the ones Lichess publishes.
 import { Chess } from './vendor/chess.js';
 import { haveFull, downloadFull, removeFull, startFull } from './engine-full.js';
+import { crewSize, share } from './crew.js';
 
 /* ---------------- Reading a PGN ---------------- */
 
@@ -149,11 +150,11 @@ export function accuracy(evals) {
 /* ---------------- The page ---------------- */
 
 export function initReview(api) {
-  const { $, esc, Engine, boardHtml, endEval, idb, store } = api;
+  const { $, esc, Engine, stayAwake, boardHtml, endEval, idb, store } = api;
   const root = $('tab-review');
   if (!root) return;
   let R = null;            // the game on screen
-  let engine = null, run = 0, deep = null, BOOK = null, awake = null;
+  let engine = null, run = 0, deep = null, BOOK = null, crew = [];
   const wanted = () => (store.get('engine', 'lite') === 'full' ? 'full' : 'lite');
   // The engine this device has chosen; if the full one won't run here, say so and go back to the built-in one
   async function getEngine() {
@@ -172,13 +173,15 @@ export function initReview(api) {
     engine = e;
     return e;
   }
-  // Keep the screen on while a review runs: a phone that sleeps pauses it
-  async function stayAwake(on) {
-    try {
-      if (on && navigator.wakeLock && !awake) awake = await navigator.wakeLock.request('screen');
-      if (!on && awake) { const a = awake; awake = null; await a.release(); }
-    } catch (e) { /* not available */ }
+  // The engines for one review: the usual one, plus helpers that are closed when it ends
+  async function hire(jobs) {
+    const first = await getEngine(), n = Math.min(jobs, crewSize(store.get('power', 'fast'), first.kind));
+    const more = await Promise.all(Array.from({ length: n - 1 }, async () => {
+      try { const e = first.kind === 'full' ? await startFull(Engine) : new Engine(); e.kind = first.kind; return e; } catch (err) { return null; }   // not enough memory for another: carry on with fewer
+    }));
+    return [first, ...more.filter(Boolean)];
   }
+  function dismiss(list) { for (const e of list) if (e !== engine) e.w.terminate(); }
   const fmt = (e) => (!e ? '' : Math.abs(e.cp) >= 100000 ? '#' : e.mate != null ? (e.mate > 0 ? 'M' : '−M') + Math.abs(e.mate) : (e.cp > 0 ? '+' : e.cp < 0 ? '−' : '') + (Math.abs(e.cp) / 100).toFixed(Math.abs(e.cp) >= 1000 ? 0 : 1));
   const clock = (s) => (s == null ? '' : (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') : Math.floor(s / 60)) + ':' + String(Math.floor(s % 60)).padStart(2, '0'));
   const moveNo = (i) => Math.floor(i / 2) + 1 + (i % 2 ? '…' : '.');
@@ -226,30 +229,44 @@ export function initReview(api) {
     r.depth = depth; r.done = false;
     $('rvStop').hidden = false;
     status('Checking the first position' + (depth >= 20 ? ' (each one takes a while at this depth)' : '') + '…', 0);
-    const eng = await getEngine();
-    if (mine !== run) return;
-    r.eng = eng.kind;
+    const total = r.fens.length, team = crew = await hire(total), over = () => mine !== run;
+    if (over()) { dismiss(team); return; }
+    r.eng = team[0].kind;
     stayAwake(true);
     const t0 = Date.now();
-    let did = 0;
-    for (let i = 0; i < r.fens.length; i++) {
-      if (mine !== run) return;
-      if (r.ev[i] && r.info[i] && r.info[i].depth >= depth) { label(i - 1); continue; }
-      const end = endEval(r.fens[i]);
-      if (end) { r.ev[i] = end; r.info[i] = { lines: [], depth }; }   // checkmate or a draw on the board: nothing to search
-      else {
-        const res = await eng.analyse(r.fens[i], { depth, multipv: 2 });
-        if (mine !== run) return;
-        const top = res.lines[0] || { cp: 0, pv: [] };
-        r.ev[i] = top.mate != null ? { mate: top.mate } : { cp: top.cp };
-        r.info[i] = { depth, lines: res.lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) })) };
-      }
-      did++;
-      if (i) label(i - 1);
-      const left = (Date.now() - t0) / did * (r.fens.length - 1 - i) / 1000;
-      status('Checking move ' + i + ' of ' + (r.fens.length - 1) + (did > 3 && left > 5 ? ' · about ' + (left > 90 ? Math.round(left / 60) + ' min' : Math.round(left / 5) * 5 + ' s') + ' left' : ''), i / (r.fens.length - 1));
-      if (r === R) draw(true);
+    let did = 0, searched = 0, alive = team;
+    try {
+      alive = await share(team, total, async (eng, i) => {
+        const end = endEval(r.fens[i]);
+        if (end) { r.ev[i] = end; r.info[i] = { lines: [], depth }; }   // checkmate or a draw on the board: nothing to search
+        else {
+          const res = await eng.analyse(r.fens[i], { depth, multipv: 2 });
+          if (over()) return;
+          const top = res.lines[0] || { cp: 0, pv: [] };
+          r.ev[i] = top.mate != null ? { mate: top.mate } : { cp: top.cp };
+          r.info[i] = { depth, lines: res.lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) })) };
+          searched++;
+        }
+        did++;
+        if (i) label(i - 1);
+        if (i < r.played.length) label(i);
+        const left = (Date.now() - t0) / did * (total - did) / 1000;
+        status('Checked ' + did + ' of ' + total + ' positions' + (team.length > 1 ? ', ' + team.length + ' at a time' : '') + (searched > team.length * 2 && left > 5 ? ' · about ' + (left > 90 ? Math.round(left / 60) + ' min' : Math.round(left / 5) * 5 + ' s') + ' left' : ''), did / total);
+        if (r === R) draw(true);
+      }, over);
+    } catch (e) {
+      dismiss(team);
+      engine = null;
+      if (over()) return;
+      run++;
+      $('rvStop').hidden = true;
+      stayAwake(false);
+      status('The engine stopped unexpectedly' + (r.eng === 'full' ? ': this device may be short of memory for the full one. Try the standard engine.' : '. Try again, or choose a gentler speed.'));
+      return;
     }
+    if (over()) { dismiss(team); return; }
+    if (!alive.includes(engine)) engine = alive[0];   // the usual one was lost: keep one that wasn't
+    dismiss(team);
     for (let i = 0; i < r.played.length; i++) label(i);   // a miss depends on the move before, so label in order once more
     r.done = true;
     $('rvStop').hidden = true;
@@ -261,7 +278,7 @@ export function initReview(api) {
   function stopReview() {   // leave what has been checked on screen; nothing is saved
     if (!R || R.done) return;
     run++;
-    if (engine) engine.stop();
+    for (const e of crew) e.stop();
     $('rvStop').hidden = true;
     stayAwake(false);
     status('Stopped after ' + R.cls.filter(Boolean).length + ' of ' + R.played.length + ' moves.');
@@ -296,7 +313,7 @@ export function initReview(api) {
   }
 
   function show(r) {
-    if (R && !R.done && engine) engine.stop();   // a review still running gives way to this one
+    if (R && !R.done) for (const e of crew) e.stop();   // a review still running gives way to this one
     run++;
     $('rvStop').hidden = true;
     stayAwake(false);
@@ -501,7 +518,6 @@ export function initReview(api) {
   };
   engineBox();
   $('rvStop').onclick = stopReview;
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && R && !R.done && !$('rvStop').hidden) { awake = null; stayAwake(true); } });
 
   /* ----- wiring ----- */
   $('rvGo').onclick = fromPgn;
