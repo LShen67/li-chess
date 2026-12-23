@@ -2,6 +2,7 @@
 // and puzzles made from those mistakes. Everything stays in this browser (IndexedDB + localStorage).
 import { Chess } from './vendor/chess.js';
 import { initReview } from './review.js';
+import { initHunt } from './hunt.js';
 import { crewSize, cores, share } from './crew.js';
 import { playerGames, NeedsSignIn, signIn, signOut, finishSignIn, signedIn, signedInAs } from './lichess.js';
 
@@ -26,7 +27,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
@@ -462,9 +463,9 @@ function renderMistakes() {
   out.innerHTML = h + '</div>';
 }
 
-async function analyseRecent() {
+async function analyseRecent(next) {   // next: the latest so many that haven't been checked yet (the hunt), else the choice on this tab
   if (running || !GAMES.length) return;
-  const n = +$('nAnalyse').value, todo = GAMES.slice(0, n).filter((g) => !ANALYSIS[g.id] && g.moves.length >= 10);
+  const n = +$('nAnalyse').value, todo = (next ? GAMES : GAMES.slice(0, n)).filter((g) => !ANALYSIS[g.id] && g.moves.length >= 10).slice(0, next || n);
   if (!todo.length) { $('anStatus').textContent = 'The last ' + n + ' games are already checked.'; renderMistakes(); renderPuzzles(); return; }
   running = true; stopFlag = false;
   $('analyse').disabled = true; $('stop').disabled = false;
@@ -475,6 +476,7 @@ async function analyseRecent() {
     const frac = part.reduce((a, b) => a + b, 0) / todo.length, did = part.filter((x) => x === 1).length;
     $('bar').style.width = Math.round(frac * 100) + '%';
     const left = frac > 0.02 ? Math.round((Date.now() - t0) / frac * (1 - frac) / 1000) : null;
+    if (hunt) hunt.progress(did, todo.length);
     $('anStatus').textContent = did + ' of ' + todo.length + ' games checked' + (crew.length > 1 ? ', ' + crew.length + ' at a time' : '') + (left != null ? ' · about ' + (left > 90 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '');
   };
   try {
@@ -499,6 +501,7 @@ async function analyseRecent() {
     running = false;
     $('analyse').disabled = false; $('stop').disabled = true;
     renderMistakes(); renderPuzzles();
+    if (hunt) hunt.draw();
   }
 }
 
@@ -574,6 +577,12 @@ function drawPuzzle() {
   el.onclick = (e) => { const b = e.target.closest('[data-sq]'); if (b) tapSquare(b.getAttribute('data-sq')); };
 }
 function say(text, cls) { const v = $('verdict'); v.textContent = text; v.className = 'verdict' + (cls ? ' ' + cls : ''); }
+// Another move can be just as good as the engine's: ask Stockfish about the position after it
+async function judge(m, color, fenAfter) {
+  checker = checker || new Engine();
+  const end = endEval(fenAfter), r = end || await checker.evaluate(fenAfter, DEPTH), w = winPct(r.mate != null ? { mate: r.mate } : { cp: r.cp }, color === 'white' ? 'w' : 'b');
+  return { w, ok: w >= Math.min(m.before, 99) - 5 || (m.mateMissed && w === 100) };
+}
 async function tapSquare(sq) {
   const s = pState;
   if (s.done) return;
@@ -592,13 +601,9 @@ async function tapSquare(sq) {
       setTimeout(() => { if (!pState.done) { s.fen = s.p.m.fen; s.last = null; drawPuzzle(); } }, 1400);
       return;
     }
-    // another move can be just as good: ask Stockfish
     say('Checking…', '');
-    checker = checker || new Engine();
-    const me = s.p.g.color === 'white' ? 'w' : 'b';
-    const end = endEval(fenAfter), r = end || await checker.evaluate(fenAfter, DEPTH);
-    const w = winPct(r.mate != null ? { mate: r.mate } : { cp: r.cp }, me);
-    if (w >= Math.min(s.p.m.before, 99) - 5 || (s.p.m.mateMissed && w === 100)) return solved('Correct! ' + done.san + ' is as good as the engine\'s move.');
+    const { w, ok } = await judge(s.p.m, s.p.g.color, fenAfter);
+    if (ok) return solved('Correct! ' + done.san + ' is as good as the engine\'s move.');
     say(done.san + ' isn\'t it: your winning chances would be ' + Math.round(w) + '%. Try again.', 'no');
     setTimeout(() => { if (!pState.done) { s.fen = s.p.m.fen; s.last = null; drawPuzzle(); } }, 1400);
     return;
@@ -621,7 +626,12 @@ function solved(text) {
 
 let review = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
-function showAll() { renderReport(GAMES); renderMistakes(); renderPuzzles(); if (review) review.fillPick(); }
+let hunt = null;
+try {
+  hunt = initHunt({ $, esc, store, boardHtml, judge, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => showSetup(true),
+    solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
+} catch (e) { console.error(e); freshPage(); }
+function showAll() { renderReport(GAMES); renderMistakes(); renderPuzzles(); if (review) review.fillPick(); if (hunt) hunt.draw(); }
 // once games are loaded, the form folds to one line (it takes the whole screen on a phone)
 function showSetup(open, text) {
   $('setupCard').hidden = !open;
@@ -672,12 +682,18 @@ async function loadGames() {
   if (!problems.length) showSetup(false, summary(Date.now()));
   showAll();
 }
+function openTab(name) {
+  for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x.getAttribute('data-tab') === name);
+  for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === 'tab-' + name);
+  document.body.classList.toggle('hunting', name === 'hunt');   // the hunt keeps the screen simple
+  if (name === 'review' && review) review.shown();
+  if (name === 'hunt' && hunt) hunt.draw();
+}
 document.querySelector('.tabs').onclick = (e) => {
   const b = e.target.closest('[data-tab]');
   if (!b) return;
-  for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x === b);
-  for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === 'tab-' + b.getAttribute('data-tab'));
-  if (b.getAttribute('data-tab') === 'review' && review) review.shown();
+  store.set('tab', b.getAttribute('data-tab'));   // each player comes back to the tab they used last
+  openTab(b.getAttribute('data-tab'));
 };
 /* ---------------- Players ---------------- */
 
@@ -730,10 +746,11 @@ $('liSign').onclick = () => { $('loadStatus').textContent = 'Opening Lichess…'
 $('liOut').onclick = async () => { await signOut(); account(); $('loadStatus').textContent = 'Signed out of Lichess.'; };
 $('load').onclick = loadGames;
 $('change').onclick = () => showSetup(true);
-$('analyse').onclick = analyseRecent;
+$('analyse').onclick = () => analyseRecent();
 $('stop').onclick = () => { stopFlag = true; $('anStatus').textContent = 'Stopping after this position…'; };
 for (const id of ['cc', 'li']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') loadGames(); });
 drawPeople();
+if ($('tab-' + store.get('tab', 'report'))) openTab(store.get('tab', 'report'));
 (async () => {
   const u = store.get('user', null);
   if (u) { $('cc').value = u.cc || ''; $('li').value = u.li || ''; $('max').value = String(u.max || 300); }
