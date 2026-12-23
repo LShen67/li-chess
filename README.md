@@ -8,6 +8,8 @@
 
 Lichess (`lichess.js`): its API refuses a player's game list to web pages that aren't signed in (it asks callers for an identifying `User-Agent`, which a page can't send), so the app offers Lichess's own sign-in (OAuth with PKCE, no permissions requested). The token stays on the device. A single game can be reviewed from its link without signing in.
 
+Reviews are saved on the device (the last 100). Several games can be reviewed in one go, each saved as it finishes.
+
 Speed: reviews and mistake checks run several engines side by side, each taking the next position or game (`crew.js`): all cores but one, half, or one, as chosen on the page; at most three full engines, because of memory.
 
 Games, reviews and usernames stay on the device: this repository holds only the app. It used to live inside [my-news](https://github.com/LShen67/my-news) at `/my-news/chess/`; it has its own address because a browser won't offer to install an app that sits inside another installed app's address range. Licences: `LICENSES.md`.

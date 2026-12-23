@@ -91,6 +91,7 @@
   /* game review */
   textarea { display: block; width: 100%; margin-top: 4px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); resize: vertical; }
   #rvSetup .rv-fold { display: none; } #rvSetup.folded .rv-fold { display: flex; } #rvSetup.folded .rv-form { display: none; }
+  #rvRecent summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; padding: 10px 0; }
   .rv-chip { border: 0; border-radius: 999px; padding: 6px 12px; background: var(--tagbg); color: var(--accent); font-size: 13px; font-weight: 600; }
   .rv { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 14px; }
   @media (max-width: 860px) { .rv { grid-template-columns: minmax(0, 1fr); } }
@@ -201,7 +202,13 @@
         </div>
         <div class="row" id="rvEngineBox" style="margin-top:10px" hidden><span class="note" style="margin:0" id="rvEngineText" aria-live="polite"></span><button class="btn ghost" type="button" id="rvEngineGet">Download 99 MB</button><button class="btn ghost" type="button" id="rvEngineDrop">Remove it</button></div>
         <label id="rvPickWrap" style="margin-top:12px" hidden>Or pick one<select id="rvPick"></select></label>
-        <p id="rvRecent" class="row" style="margin:10px 0 0"></p>
+        <div id="rvManyWrap" style="margin-top:14px" hidden>
+          <h3>Review several while the phone charges</h3>
+          <div class="row" style="align-items:flex-end"><label style="min-width:190px">Which games<select id="rvMany"><option value="5">My last 5</option><option value="10" selected>My last 10</option><option value="20">My last 20</option><option value="50">My last 50</option></select></label>
+          <button class="btn" type="button" id="rvManyGo">Review them all</button></div>
+          <p class="note">Uses the depth, engine and speed above, and saves each game as it finishes. Keep Li Chess open on the screen until it's done.</p>
+        </div>
+        <div id="rvRecent" style="margin-top:14px"></div>
       </div>
       <div class="progress"><i id="rvBar"></i></div>
       <button class="btn ghost" type="button" id="rvStop" style="float:right; margin:8px 0 0 10px" hidden>Stop</button>

@@ -155,7 +155,8 @@ export function initReview(api) {
   const root = $('tab-review');
   if (!root) return;
   let R = null;            // the game on screen
-  let engine = null, run = 0, deep = null, BOOK = null, crew = [];
+  let engine = null, run = 0, deep = null, BOOK = null, crew = [], batch = null;
+  const KEEP = 100;   // saved reviews, newest first
   const wanted = () => (store.get('engine', 'lite') === 'full' ? 'full' : 'lite');
   // The engine this device has chosen; if the full one won't run here, say so and go back to the built-in one
   async function getEngine() {
@@ -259,6 +260,7 @@ export function initReview(api) {
       dismiss(team);
       engine = null;
       if (over()) return;
+      r.failed = true;
       run++;
       $('rvStop').hidden = true;
       stayAwake(false);
@@ -273,7 +275,8 @@ export function initReview(api) {
     $('rvStop').hidden = true;
     stayAwake(false);
     status('Checked ' + r.played.length + ' moves at depth ' + depth + (r.eng === 'full' ? ' with the full engine' : '') + '.', 1);
-    save(r);
+    r.saved = await save(r);
+    if (!r.saved) status('Checked, but this device had no room to save it.', 1);
     if (r === R) draw();
   }
   function stopReview() {   // leave what has been checked on screen; nothing is saved
@@ -284,22 +287,28 @@ export function initReview(api) {
     stayAwake(false);
     status('Stopped after ' + R.cls.filter(Boolean).length + ' of ' + R.played.length + ' moves.');
   }
-  function status(text, share) { $('rvStatus').textContent = text; if (share != null) $('rvBar').style.width = Math.round(share * 100) + '%'; }
+  function status(text, share) { $('rvStatus').textContent = (batch ? batch.say : '') + text; if (share != null) $('rvBar').style.width = Math.round(share * 100) + '%'; }
 
-  async function save(r) {
+  async function save(r) {   // true if it is safely on this device
     const all = (await idb.get('reviews')) || { order: [], items: {} }, id = idOf(r);
     all.items[id] = { at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, ev: r.ev, info: r.info };
-    all.order = [id, ...all.order.filter((x) => x !== id)].slice(0, 12);
+    all.order = [id, ...all.order.filter((x) => x !== id)].slice(0, KEEP);
     for (const k of Object.keys(all.items)) if (!all.order.includes(k)) delete all.items[k];
-    await idb.set('reviews', all);
+    const ok = !!(await idb.set('reviews', all));
     recent();
+    return ok;
   }
   async function recent() {
     const all = (await idb.get('reviews')) || { order: [], items: {} };
-    $('rvRecent').innerHTML = all.order.length ? '<span class="note" style="margin:0">Reviewed before:</span> ' + all.order.map((id) => {
+    const chip = (id) => {
       const m = all.items[id].meta;
       return '<button type="button" class="rv-chip" data-open="' + id + '">' + esc((m.white || 'White') + ' v ' + (m.black || 'Black')) + (m.date ? ' · ' + esc(m.date) : '') + '</button>';
-    }).join(' ') : '';
+    };
+    const when = (id) => all.items[id].meta.date || new Date(all.items[id].at).toISOString().slice(0, 10), list = all.order.slice().sort((a, b) => (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));   // latest game first
+    const rest = list.slice(6);
+    $('rvRecent').innerHTML = all.order.length ? '<h3>Saved reviews (' + all.order.length + ')</h3><div class="row">' + list.slice(0, 6).map(chip).join('') + '</div>' +
+      (rest.length ? '<details><summary>Show the other ' + rest.length + '</summary><div class="row">' + rest.map(chip).join('') + '</div></details>' : '') : '';
+    fillPick(all);
   }
   async function open(id) {
     const all = (await idb.get('reviews')) || { items: {} }, it = all.items[id];
@@ -315,6 +324,7 @@ export function initReview(api) {
 
   function show(r) {
     if (R && !R.done) for (const e of crew) e.stop();   // a review still running gives way to this one
+    batch = null;
     run++;
     $('rvStop').hidden = true;
     stayAwake(false);
@@ -324,17 +334,60 @@ export function initReview(api) {
     $('rvSetup').classList.add('folded');
     draw();
   }
-  async function start(moves, meta, clocks) {
+  async function prepare(moves, meta, clocks) {
     if (!BOOK) { try { BOOK = await (await fetch('vendor/openings.json')).json(); } catch (e) { BOOK = {}; } }
-    const r = build(moves, meta, clocks);
+    return build(moves, meta, clocks);
+  }
+  const good = (it, depth) => !!it && it.depth >= depth && (it.eng === 'full' || wanted() === 'lite');   // already done at least this well
+  async function engineReady() {
+    if (wanted() !== 'full' || (await haveFull())) return true;
+    status('Download the full engine first, or choose the standard one.', 0);
+    return false;
+  }
+  async function start(moves, meta, clocks) {
+    const r = await prepare(moves, meta, clocks);
     if (r.error) { status(r.error, 0); return; }
     const depth = +$('rvDepth').value;
-    if (wanted() === 'full' && !(await haveFull())) { status('Download the full engine first, or choose the standard one.', 0); return; }
-    const all = (await idb.get('reviews')) || { items: {} }, it = all.items[idOf(r)];
-    if (it && it.depth >= depth && (it.eng === 'full' || wanted() === 'lite')) {   // already done at least this well
-      open(idOf(r)); return; }
+    if (!(await engineReady())) return;
+    const all = (await idb.get('reviews')) || { items: {} };
+    if (good(all.items[idOf(r)], depth)) { open(idOf(r)); return; }
     show(r);
     analyse(depth);
+  }
+  // Several games one after another, each saved as it finishes: start it, leave the phone charging, read them later
+  async function reviewMany() {
+    const n = +$('rvMany').value, depth = +$('rvDepth').value;
+    if (!(await engineReady())) return;
+    $('rvManyGo').disabled = true;
+    const all = (await idb.get('reviews')) || { items: {} }, todo = [];
+    for (const g of api.games().slice(0, n)) {
+      const a = argsOf(g), r = await prepare(...a);
+      if (!r.error && r.played.length > 1 && !good(all.items[idOf(r)], depth)) todo.push(r);
+    }
+    $('rvManyGo').disabled = false;
+    if (!todo.length) { status('Those games are already reviewed and saved.', 1); return; }
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear them
+    const mine = {}, size = todo.reduce((t, r) => t + r.fens.length, 0), t0 = Date.now();
+    let did = 0, saved = 0, last = null;
+    for (const r of todo) {
+      const left = did ? (Date.now() - t0) / did * (size - did) / 60000 : 0;
+      last = r;
+      show(r);
+      batch = mine;
+      batch.say = 'Game ' + (saved + 1) + ' of ' + todo.length + (left >= 1 ? ' (about ' + (left >= 90 ? (left / 60).toFixed(1) + ' hours' : Math.round(left) + ' min') + ' for the rest)' : '') + ': ';
+      await analyse(depth);
+      if (!r.done || !r.saved) break;   // stopped, another game opened, or no room left
+      did += r.fens.length;
+      saved++;
+    }
+    if (batch !== mine) return;
+    batch = null;
+    if (last.failed) { $('rvStatus').textContent += ' ' + saved + ' of ' + todo.length + ' games are saved.'; return; }
+    if (R !== last) return;   // another game was opened meanwhile: leave its own message
+    const games = (k) => k + ' game' + (k === 1 ? '' : 's');
+    status(saved === todo.length ? games(saved) + ' reviewed and saved on this device. Read them any time from the list above, even offline.'
+      : last.done ? 'This device ran out of room after ' + games(saved) + '; those are saved.' : 'Stopped. ' + games(saved) + ' of ' + todo.length + ' saved; tap Review them all to carry on.', saved / todo.length);
+    $('rvSetup').classList.remove('folded');
   }
   async function fromPgn() {
     let text = $('rvPgn').value.trim();
@@ -348,11 +401,12 @@ export function initReview(api) {
     start(p.moves, { white: h.White || 'White', black: h.Black || 'Black', whiteElo: h.WhiteElo || '', blackElo: h.BlackElo || '', result: h.Result || '',
       date: (h.UTCDate || h.Date || '').replace(/\./g, '-').replace(/-\?\?/g, ''), opening: h.Opening || '', me }, p.clocks);
   }
-  function fromGame(g) {
+  function argsOf(g) {
     const user = store.get('user', {}) || {}, name = (g.src === 'Lichess' ? user.li : user.cc) || 'You', w = g.color === 'white';
-    start(g.moves, { white: w ? name : g.opp, black: w ? g.opp : name, whiteElo: w ? g.myRating : g.oppRating, blackElo: w ? g.oppRating : g.myRating,
-      result: g.result === 'draw' ? '1/2-1/2' : (g.result === 'win') === w ? '1-0' : '0-1', date: new Date(g.date).toISOString().slice(0, 10), opening: g.openingFull || '', me: w ? 'w' : 'b' }, g.clocks || []);
+    return [g.moves, { white: w ? name : g.opp, black: w ? g.opp : name, whiteElo: w ? g.myRating : g.oppRating, blackElo: w ? g.oppRating : g.myRating,
+      result: g.result === 'draw' ? '1/2-1/2' : (g.result === 'win') === w ? '1-0' : '0-1', date: new Date(g.date).toISOString().slice(0, 10), opening: g.openingFull || '', me: w ? 'w' : 'b', gid: g.id }, g.clocks || []];
   }
+  const fromGame = (g) => start(...argsOf(g));
 
   /* ----- drawing ----- */
   let drawTimer = null;
@@ -525,6 +579,7 @@ export function initReview(api) {
 
   /* ----- wiring ----- */
   $('rvGo').onclick = fromPgn;
+  $('rvManyGo').onclick = reviewMany;
   $('rvPick').onchange = () => { const g = api.games()[+$('rvPick').value]; if (g) { $('rvPick').value = ''; fromGame(g); } };
   $('rvAgain').onclick = () => { $('rvSetup').classList.remove('folded'); $('rvPgn').focus(); };
   $('rvRecent').onclick = (e) => { const b = e.target.closest('[data-open]'); if (b) open(b.getAttribute('data-open')); };
@@ -558,10 +613,11 @@ export function initReview(api) {
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (R) drawGraph(); }, 150); });
 
   // the picker of loaded games, refreshed whenever the games change or the tab opens
-  function fillPick() {
-    const list = api.games().slice(0, 40);
-    $('rvPickWrap').hidden = !list.length;
-    $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' v ' + esc(g.opp) + ' (' + (g.oppRating || '?') + ') · ' + esc(g.opening) + '</option>').join('');
+  async function fillPick(known) {
+    const list = api.games().slice(0, 60), all = known && known.items ? known : (await idb.get('reviews')) || { items: {} };
+    const seen = new Set(Object.values(all.items).map((x) => x.meta.gid).filter(Boolean));
+    $('rvPickWrap').hidden = $('rvManyWrap').hidden = !list.length;
+    $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' v ' + esc(g.opp) + ' (' + (g.oppRating || '?') + ') · ' + esc(g.opening) + '</option>').join('');
   }
   recent();
   return { fillPick, shown: () => { fillPick(); if (R) drawGraph(); }, state: () => R, parsePgn };
