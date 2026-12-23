@@ -1,0 +1,9 @@
+# Li Chess
+
+<https://lshen67.github.io/li-chess/>: an ad-free chess app that runs entirely in the browser and can be installed as an app.
+
+- **Report:** patterns across your Chess.com and Lichess games.
+- **Mistakes** and **Puzzles:** Stockfish finds your mistakes, and they become puzzles.
+- **Review:** paste a PGN or pick a loaded game; every move is checked and labelled (`review.js`; the rules are on the page). An optional full-size Stockfish (99 MB, `engine-full.js`) is downloaded once per device from unpkg.com, checked by SHA-256 and kept in the browser.
+
+Games, reviews and usernames stay on the device: this repository holds only the app. It used to live inside [my-news](https://github.com/LShen67/my-news) at `/my-news/chess/`; it has its own address because a browser won't offer to install an app that sits inside another installed app's address range. Licences: `LICENSES.md`.
