@@ -91,7 +91,7 @@ export function initHunt(api) {
   }
   function party() {
     const f = fight, x = f.x;
-    return '<div class="h-party" role="dialog" aria-label="Caught"><div class="confetti" aria-hidden="true">' + Array.from({ length: 26 }, (_, i) => '<i style="--x:' + (i * 3.9) + '%;--d:-' + (i * 7 % 26) * 100 + 'ms;--c:' + ['#FFC93C', '#7C5CFF', '#2FB98A', '#F25C9A', '#3E9BF0'][i % 5] + '"></i>').join('') + '</div>' +
+    return '<div class="h-party" role="dialog" aria-label="Caught"><div class="confetti" aria-hidden="true">' + Array.from({ length: 26 }, (_, i) => '<i style="--x:' + (i * 3.9) + '%;--d:-' + (i * 7 % 26) * 100 + 'ms;--c:' + ['#FFC93C', '#1FC7C1', '#FF9A73', '#FFFFFF', '#0FA3A8'][i % 5] + '"></i>').join('') + '</div>' +
       '<div class="h-win">' + drawMonster(x.id, x.size, 'happy') + '<h2>' + (f.again ? 'You did it again!' : 'Caught!') + '</h2>' + stars(f.stars) + '<p>' + esc(f.why) + '</p><p>' + (f.again ? nameOf(x.id) + ' is impressed.' : nameOf(x.id) + ' is yours!') + '</p>' + (f.up ? '<p class="up">New badge: ' + rank().icon + ' ' + f.up + '!</p>' : '') +
       '<div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Hunt again!</button><button class="h-btn sky" type="button" data-hunt="album">My monsters</button></div></div></div>';
   }
