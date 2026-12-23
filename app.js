@@ -642,6 +642,7 @@ async function loadGames() {
   $('load').disabled = false;
   if (!got.length) { say2(problems.join('. ') || 'No games found.'); return; }
   GAMES = got.sort((a, b) => b.date - a.date);
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear what is saved here when space runs low
   await idb.set('games', { games: GAMES, at: Date.now(), cc, li });
   say2('Loaded ' + GAMES.length + ' games just now.' + (problems.length ? ' ' + problems.join('. ') + '.' : ''));
   if (!problems.length) showSetup(false, summary(Date.now()));
