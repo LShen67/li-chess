@@ -61,3 +61,5 @@ In Review any other move can be tried by moving a piece (`play.js` moves them, `
 Games from a tournament (`src: 'Tournament'`) come from no account, so they are kept in a player's list whatever the sites send, by every device, and count as recent for a year.
 
 Solved puzzles are put away on every device (`toDo` in `app.js`), so Practise opens on the next one still to do; "Show the solved" brings them back. A sync that arrives in the middle of a puzzle never redraws it.
+
+Thinking time (`times.js`): accuracy and blunders by the seconds spent on a move, in the middlegame and the endgame, from the reviewed games in the lists. It is worked out on each device and not synced.

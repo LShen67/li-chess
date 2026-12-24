@@ -8,6 +8,7 @@ import { coachPage, catchCard } from './coach.js';
 import { dangerOf, dangerId, plyOf, trickOf } from './danger.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
 import { versusCard } from './versus.js';
+import { timesOf, timesCard } from './times.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
 import { led, takesBack } from './tactics.js';
@@ -39,7 +40,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'extra', 'checked', 'topped', 'history', 'old', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'extra', 'checked', 'topped', 'history', 'old', 'times', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
@@ -122,7 +123,7 @@ function normChessCom(g, user) {
     src: 'Chess.com', id: 'c' + (g.uuid || g.url), url: g.url, date: g.end_time * 1000, color,
     myRating: me.rating, oppRating: op.rating, opp: op.username, result, how,
     speed: g.time_class, opening: openingFamily(full), openingFull: full,
-    moves, clocks, base: g.time_class === 'daily' ? null : (+tc[0] || null), evals: null, best: null,
+    moves, clocks, base: g.time_class === 'daily' ? null : (+tc[0] || null), inc: +tc[1] || 0, evals: null, best: null,
   };
 }
 const LI_HOW = { mate: 'mate', resign: 'resign', outoftime: 'time', timeout: 'abandon', stalemate: 'stalemate', draw: 'agreed', insufficientMaterialClaim: 'material' };
@@ -141,7 +142,7 @@ function normLichess(g, user) {
     result: !g.winner ? 'draw' : g.winner === color ? 'win' : 'loss', how: LI_HOW[g.status] || 'other',
     speed: { ultraBullet: 'bullet', correspondence: 'daily' }[g.speed] || g.speed, opening: openingFamily(name), openingFull: name,
     moves: (g.moves || '').split(' ').filter(Boolean), clocks: g.clocks ? g.clocks.map((c) => c / 100) : null,
-    base: g.clock ? g.clock.initial : null,
+    base: g.clock ? g.clock.initial : null, inc: g.clock ? g.clock.increment : null,
     // Lichess's own analysis, when the game was analysed there: the eval after each move (White's view), and the best move at mistakes
     evals: an ? an.map((a) => (a.mate != null ? { mate: a.mate } : a.eval != null ? { cp: a.eval } : null)) : null,
     best: an ? an.map((a) => a.best || null) : null,
@@ -311,7 +312,7 @@ function renderReport(games) {
   h += ratingCharts(games) + '</div>';
   const open = !!el.querySelector('.more[open]');
   setTimeout(drawLong, 0);
-  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><div id="versus"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
+  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><div id="times"></div><div id="versus"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
   reviewsChanged();
 }
 const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
@@ -368,6 +369,31 @@ function drawLong() {
   $('catch').innerHTML = catchCard(all, recentSince(), span, buildPuzzles().filter((p) => p.gave && !SOLVED[p.id]).length, by === 'games30' ? 30 : 20);
   $('trend').innerHTML = trendCard(all, by);
   drawVersus();
+}
+// Accuracy and blunders by thinking time. A game is worked out once for each review of it, a few at a time, and kept here
+let timing = null;
+async function drawTimes(known) {
+  if (!review || !GAMES.length) return;
+  const mine = timing = {}, all = known || (await idb.get('reviews')) || { order: [], items: {} }, find = review.finder(all), kept = (await idb.get('times')) || {}, now = {}, V = 1;
+  let fresh = 0;
+  for (const g of recentOnly(GAMES)) {
+    const id = find(g), it = id && all.items[id];
+    if (!it || !it.ev || !g.clocks || it.ev.length !== g.moves.length + 1) continue;
+    const mark = V + ':' + it.at;
+    if (kept[g.id] && kept[g.id].mark === mark) { now[g.id] = kept[g.id]; continue; }
+    await new Promise((ok) => setTimeout(ok, fresh ? 40 : 1500));   // gently: the page opens first, and can be used meanwhile
+    if (timing !== mine) return;   // asked again meanwhile
+    const r = await review.kit.prepare(it.moves, it.meta, it.clocks);
+    if (r.error) continue;
+    r.ev = it.ev; r.info = it.info;
+    for (let i = 0; i < r.played.length; i++) review.kit.label(i, r);
+    now[g.id] = { mark, t: timesOf(g, r, phaseOf) };
+    if (++fresh % 10 === 0) await idb.set('times', { ...kept, ...now });   // so a closed page doesn't start all over again
+  }
+  if (timing !== mine) return;
+  if (fresh || Object.keys(kept).length !== Object.keys(now).length) await idb.set('times', now);
+  const el = $('times'), html = timesCard(Object.values(now).map((x) => x.t).filter(Boolean));
+  if (el && timing === mine && el.is !== html) { el.innerHTML = html; el.is = html; }
 }
 // Side by side with the other players, on a grown-up's report only: not for a player whose hunt has a limit
 async function drawVersus() {
@@ -635,6 +661,7 @@ let taking = null, puzzlesOld = false;
 async function reviewsChanged(known) {
   const all = known || (await idb.get('reviews')) || { order: [], items: {} };
   drawRecent(all);
+  drawTimes(all);
   if (taking) { taking = all; return; }   // one at a time; the latest goes next
   taking = all;
   for (let now = null; now !== taking;) {

@@ -115,6 +115,8 @@ export function classify(p) {
   return { ...out, kind, hadMate: hadMate && !stillMate };
 }
 
+// One move's accuracy, from its side's winning chances before and after
+export const moveAcc = (before, after) => (after >= before ? 100 : Math.max(0, Math.min(100, 103.1668100711649 * Math.exp(-0.04354415386753951 * (before - after)) - 3.166924740191411 + 1)));
 // Lichess's game accuracy: each move's accuracy from the drop in winning chances, then the mean of a
 // volatility-weighted mean and a harmonic mean (lila, AccuracyPercent.scala). evals: White's side, one per position.
 export function accuracy(evals) {
@@ -125,7 +127,6 @@ export function accuracy(evals) {
   for (let k = 0; k < Math.min(size, n) - 2; k++) windows.push(wp.slice(0, size));
   for (let k = 0; k + size <= n; k++) windows.push(wp.slice(k, k + size));
   const sd = (a) => { const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) * (y - m), 0) / a.length); };
-  const moveAcc = (before, after) => (after >= before ? 100 : Math.max(0, Math.min(100, 103.1668100711649 * Math.exp(-0.04354415386753951 * (before - after)) - 3.166924740191411 + 1)));
   const sides = { w: [], b: [] };
   for (let i = 0; i + 1 < n && i < windows.length; i++) {
     const white = i % 2 === 0, a = white ? moveAcc(wp[i], wp[i + 1]) : moveAcc(100 - wp[i], 100 - wp[i + 1]);
