@@ -43,24 +43,17 @@ export function trendCard(games) {
 }
 
 /* ----- one thing to work on ----- */
-// Each theme: which mistakes it covers, the share of mistakes to expect of it anyway, what to say, and what to try
-export const THEMES = {
-  taken: [(m) => m.taken, 0.35, 'let your opponent take something straight away', 'Before you let go of a piece, look at everything your opponent could take.'],
-  mate: [(m) => m.mateMissed, 0.08, 'missed a checkmate', 'Look at every check first. One of them may be the end of the game.'],
-  winning: [(m) => m.before >= 80, 0.25, 'came when you were already winning', 'When you are ahead, stay calm: keep everything safe and swap pieces off.'],
-  opening: [(m) => m.phase === 'opening', 0.2, 'came in the opening', 'In the first ten moves, check that every piece you move is safe where it lands.'],
-  middlegame: [(m) => m.phase === 'middlegame', 0.5, 'came in the middlegame', 'Before each move, ask: what does my opponent want to do next?'],
-  endgame: [(m) => m.phase === 'endgame', 0.25, 'came in the endgame', 'When few pieces are left, slow down and bring your king into the game.'],
-  queen: [(m) => m.piece === 'Q', 0.18, 'were queen moves', 'Your queen is precious: before she moves, check who can attack her there.'],
-};
+// The seven tactical targets (targets.js), each with the share of missed chances it usually makes up, to settle
+// which comes first when two are level
+const USUAL = { unprotected: 0.3, king: 0.2, fork: 0.15, weak: 0.1, pin: 0.1, lineup: 0.08, trapped: 0.07 };
 export const weekOf = (t) => { const d = monday(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-// mistakes: the big ones from recent games. puzzles: [{ id, m }], newest first. The choice lasts the week.
-export function pickFocus(mistakes, puzzles, solved, old, now = Date.now()) {
-  const week = weekOf(now), left = (ids) => ids.filter((id) => puzzles.some((p) => p.id === id));
-  const three = (theme, have) => { const fits = puzzles.filter((p) => THEMES[theme][0](p.m) && !have.includes(p.id)); return [...have, ...[...fits.filter((p) => !solved[p.id]), ...fits.filter((p) => solved[p.id])].map((p) => p.id)].slice(0, 3); };
-  if (old && old.week === week && THEMES[old.theme]) { const have = left(old.ids), ids = have.length === old.ids.length ? old.ids : three(old.theme, have); if (ids.length) return ids === old.ids ? old : { ...old, ids }; }
-  if (mistakes.length < 5) return null;
-  const score = Object.keys(THEMES).map((k) => { const n = mistakes.filter(THEMES[k][0]).length; return { k, n, s: n / mistakes.length - THEMES[k][1], ids: three(k, []) }; }).filter((x) => x.n >= 3 && x.ids.length).sort((a, b) => b.s - a.s);
-  const pick = score.find((x) => x.s > 0 && !(old && old.theme === x.k)) || score[0];   // something new each week, when there is something
-  return pick ? { week, theme: pick.k, n: pick.n, of: mistakes.length, ids: pick.ids, at: now } : null;
+// missed: the targets missed in recent games. puzzles: [{ id, t }], newest first. The choice lasts the week.
+export function pickFocus(missed, games, puzzles, solved, old, now = Date.now()) {
+  const week = weekOf(now), V = 2, left = (ids) => ids.filter((id) => puzzles.some((p) => p.id === id)), mine = old && old.v === V && USUAL[old.theme] ? old : null;
+  const three = (theme, have) => { const fits = puzzles.filter((p) => p.t === theme && !have.includes(p.id)); return [...have, ...[...fits.filter((p) => !solved[p.id]), ...fits.filter((p) => solved[p.id])].map((p) => p.id)].slice(0, 3); };
+  if (mine && mine.week === week) { const have = left(mine.ids), ids = have.length === mine.ids.length ? mine.ids : three(mine.theme, have); if (ids.length) return ids === mine.ids ? mine : { ...mine, ids }; }
+  if (missed.length < 3) return null;
+  const score = Object.keys(USUAL).map((k) => { const n = missed.filter((t) => t === k).length; return { k, n, s: n / missed.length - USUAL[k], ids: three(k, []) }; }).filter((x) => x.n >= 2 && x.ids.length).sort((a, b) => b.n - a.n || b.s - a.s);   // the one missed most; when level, the one missed more than is usual
+  const pick = score.find((x) => !(mine && mine.theme === x.k)) || score[0];   // something new each week, when there is something
+  return pick ? { v: V, week, theme: pick.k, n: pick.n, games, ids: pick.ids, at: now } : null;
 }

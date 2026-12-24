@@ -7,6 +7,7 @@ import { haveFull, downloadFull, removeFull, startFull } from './engine-full.js'
 import { crewSize, share } from './crew.js';
 import { gameByLink } from './lichess.js';
 import { story } from './story.js';
+import { exchange, VAL } from './targets.js';
 import { initPace, howLong, strength } from './pace.js';
 
 /* ---------------- Reading a PGN ---------------- */
@@ -59,7 +60,6 @@ export const KINDS = {
 };
 const ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 const KEY = { brilliant: 1, great: 1, inaccuracy: 0, mistake: 1, miss: 1, blunder: 1 };   // the moments worth stopping at
-const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
 // Lichess's win-percentage scale (https://lichess.org/page/accuracy): the chance of winning, 0-100, for one side
 export function winOf(e, side) {
@@ -70,17 +70,6 @@ export function winOf(e, side) {
 }
 const capCp = (e) => (e.mate != null ? (e.mate > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, e.cp)));
 
-// What the side to move wins by capturing with `mv`, if both sides then keep capturing on that square while it pays
-// (least valuable piece first). In pawns: 3 for a clean knight, 0 for an even trade.
-function exchange(fen, mv, limit = 8) {
-  const c = new Chess(fen);
-  let done;
-  try { done = c.move(mv); } catch (e) { return 0; }
-  const won = VAL[done.captured] || 0;
-  if (!limit) return won;
-  const back = c.moves({ verbose: true }).filter((m) => m.to === done.to && m.captured).sort((a, b) => VAL[a.piece] - VAL[b.piece])[0];
-  return won - (back ? Math.max(0, exchange(c.fen(), back, limit - 1)) : 0);
-}
 // The most material the side to move can win at once by capturing a piece (not a pawn)
 function hanging(fen) {
   const c = new Chess(fen);

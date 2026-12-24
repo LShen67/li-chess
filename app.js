@@ -3,7 +3,8 @@
 import { Chess } from './vendor/chess.js';
 import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initHunt } from './hunt.js';
-import { trendCard, pickFocus, THEMES } from './trends.js';
+import { trendCard, pickFocus } from './trends.js';
+import { TARGETS, VERSION, targetOf } from './targets.js';
 import { strength } from './pace.js';
 import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE } from './sync.js';
 import qrcode from './vendor/qrcode.js';
@@ -334,14 +335,13 @@ async function drawRecent(known) {
 function drawFocus() {
   const el = $('focus');
   if (!el) return;
-  const big = [], recent = GAMES.filter((g) => ANALYSIS[g.id]).slice(0, 30), fits = (g, m) => ({ ...m, taken: /x/.test(g.moves[m.ply + 1] || '') });
-  for (const g of recent) for (const m of ANALYSIS[g.id].mistakes) if (m.mateMissed || (m.kind !== 'inaccuracy' && m.before >= 35)) big.push(fits(g, m));
-  const old = store.get('focus', null), f = pickFocus(big, PUZZLES.map((p) => ({ id: p.id, m: fits(p.g, p.m) })), SOLVED, old);
+  const recent = GAMES.filter((g) => ANALYSIS[g.id]).slice(0, 30), missed = PUZZLES.filter((p) => p.m.t && recent.includes(p.g)).map((p) => p.m.t);
+  const old = store.get('focus', null), f = pickFocus(missed, recent.length, PUZZLES.map((p) => ({ id: p.id, t: p.m.t })), SOLVED, old);
   if (f && f !== old) store.set('focus', f);
   if (!f) { el.innerHTML = ''; return; }
-  const [, , say2, tip] = THEMES[f.theme], did = f.ids.filter((id) => SOLVED[id]).length;
-  el.innerHTML = '<h2>This week\'s one thing</h2><div class="card focus"><p class="fo-say"><b>' + f.n + ' of your ' + f.of + ' big mistakes ' + say2 + '.</b> ' + tip + '</p><div class="row">' +
-    f.ids.map((id, i) => '<button type="button" class="btn' + (SOLVED[id] ? ' ghost' : '') + '" data-focus="' + esc(id) + '">' + (SOLVED[id] ? '✓ ' : '') + 'Puzzle ' + (i + 1) + '</button>').join('') + '</div><p class="note">' + (did === f.ids.length ? 'All done for this week. Well played! A new one comes on Monday.' : 'From your own games. ' + (did ? did + ' of ' + f.ids.length + ' solved.' : 'A new one comes every Monday.')) + '</p></div>';
+  const t = TARGETS[f.theme], did = f.ids.filter((id) => SOLVED[id]).length;
+  el.innerHTML = '<h2>This week\'s target</h2><div class="card focus"><p class="fo-say"><span class="tno">' + t.no + '</span> <b>' + t.name + '.</b> You missed ' + f.n + ' ' + t.many + ' in your last ' + f.games + ' checked games. ' + t.tip + '</p><div class="row">' +
+    f.ids.map((id, i) => '<button type="button" class="btn' + (SOLVED[id] ? ' ghost' : '') + '" data-focus="' + esc(id) + '">' + (SOLVED[id] ? '✓ ' : '') + 'Puzzle ' + (i + 1) + '</button>').join('') + '</div><p class="note">' + (did === f.ids.length ? 'All done for this week. Well played! A new one comes on Monday.' : 'From your own games. ' + (did ? did + ' of ' + f.ids.length + ' solved.' : 'A new one comes every Monday.')) + ' <button type="button" class="linky" data-targets>See all seven targets</button></p></div>';
 }
 function openPuzzle(id) {
   if ($('pFilter')) $('pFilter').value = 'all';
@@ -352,6 +352,7 @@ function openPuzzle(id) {
 }
 $('tab-report').addEventListener('click', (e) => {
   const fo = e.target.closest('[data-focus]'), hit = e.target.closest('.hit');
+  if (e.target.closest('[data-targets]')) { openTab('mistakes'); const h = $('targets'); if (h) h.scrollIntoView({ block: 'start' }); return; }
   if (fo) { openPuzzle(fo.getAttribute('data-focus')); return; }
   if (hit) { trendTip(hit); return; }
   const so = e.target.closest('[data-sort]');
@@ -471,7 +472,7 @@ function endEval(fen) {   // checkmate / stalemate need no engine
 
 async function analyseGame(g, engine, onPly, stopped) {
   const { fens, ucis } = positions(g.moves);
-  const ev = new Array(fens.length).fill(null), best = new Array(fens.length).fill(null);
+  const ev = new Array(fens.length).fill(null), best = new Array(fens.length).fill(null), lines = [];
   if (g.evals && g.evals.length >= ucis.length - 1) {   // already analysed on Lichess: use its evaluations
     ev[0] = { cp: 20 };
     for (let i = 1; i < fens.length; i++) ev[i] = endEval(fens[i]) || g.evals[i - 1];
@@ -483,14 +484,15 @@ async function analyseGame(g, engine, onPly, stopped) {
       if (end) { ev[i] = end; continue; }
       const r = await engine.evaluate(fens[i], DEPTH);
       ev[i] = r.mate != null ? { mate: r.mate } : { cp: r.cp };
-      best[i] = r.best;
+      best[i] = r.best; lines[i] = r.pv;
       onPly(i, fens.length);
     }
   }
-  return mistakesOf(g, fens, ucis, ev, best, g.evals ? 'lichess' : DEPTH);
+  return mistakesOf(g, fens, ucis, ev, best, g.evals ? 'lichess' : DEPTH, lines);
 }
-// The player's mistakes in a game, from an evaluation of every position (White's side) and the best move in each
-function mistakesOf(g, fens, ucis, ev, best, depth) {
+const big = (m) => m.mateMissed || m.kind !== 'inaccuracy';   // worth learning from
+// The player's mistakes in a game, from an evaluation of every position (White's side) and the best move and line in each
+function mistakesOf(g, fens, ucis, ev, best, depth, lines) {
   const me = g.color === 'white' ? 'w' : 'b', mistakes = [];
   let thrown = false;
   for (let i = 0; i < ucis.length; i++) {
@@ -501,8 +503,10 @@ function mistakesOf(g, fens, ucis, ev, best, depth) {
     const mateMissed = ev[i].mate != null && (me === 'w' ? ev[i].mate > 0 : ev[i].mate < 0) && !(ev[i + 1].mate != null && (me === 'w' ? ev[i + 1].mate > 0 : ev[i + 1].mate < 0));
     mistakes.push({ ply: i, san: g.moves[i], played: ucis[i], fen: fens[i], best: best[i], before: Math.round(before), after: Math.round(after),
       kind: drop >= 30 ? 'blunder' : drop >= 20 ? 'mistake' : 'inaccuracy', phase: phaseOf(fens[i], i), mateMissed, piece: /^[KQRBN]/.test(g.moves[i]) ? g.moves[i][0] : 'P' });
+    const m = mistakes[mistakes.length - 1];
+    if (big(m)) m.t = targetOf(m.fen, m.best, lines[i]);
   }
-  return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth };
+  return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth, v: VERSION };
 }
 // A reviewed game needs no second check: its mistakes, puzzles and monsters come from the review, and again from a stronger one
 async function learnFrom(all) {
@@ -511,10 +515,16 @@ async function learnFrom(all) {
   let n = 0;
   for (const g of GAMES) {
     const id = find(g), it = id && all.items[id], by = it ? strength(it) : 0;
-    if (!it || !it.ev || it.ev.length !== g.moves.length + 1 || (ANALYSIS[g.id] && (ANALYSIS[g.id].by || 0) >= by)) continue;
+    if (!it || !it.ev || it.ev.length !== g.moves.length + 1 || (ANALYSIS[g.id] && ((ANALYSIS[g.id].by || 0) > by || (ANALYSIS[g.id].by === by && ANALYSIS[g.id].v === VERSION)))) continue;
     const { fens, ucis } = positions(g.moves);
-    ANALYSIS[g.id] = { ...mistakesOf(g, fens, ucis, it.ev.map((e, i) => (i < SKIP ? null : e)), it.info.map((x) => (x && x.lines[0] && x.lines[0].pv[0]) || null), it.depth), by };
-    if (++n % 8 === 0) await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
+    ANALYSIS[g.id] = { ...mistakesOf(g, fens, ucis, it.ev.map((e, i) => (i < SKIP ? null : e)), it.info.map((x) => (x && x.lines[0] && x.lines[0].pv[0]) || null), it.depth, it.info.map((x) => (x && x.lines[0] ? x.lines[0].pv : null))), by };
+    if (++n % 3 === 0) await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
+  }
+  for (const g of GAMES) {   // checked but not reviewed, before the tactical targets were known: label them from the best move alone
+    const a = ANALYSIS[g.id];
+    if (!a || a.v === VERSION) continue;
+    ANALYSIS[g.id] = { ...a, v: VERSION, mistakes: a.mistakes.map((m) => (big(m) ? { ...m, t: targetOf(m.fen, m.best) } : m)) };
+    if (++n % 3 === 0) await new Promise((ok) => setTimeout(ok, 0));
   }
   if (n) store.set('analysis', ANALYSIS);
   return n > 0;
@@ -602,8 +612,20 @@ function renderMistakes() {
   const gameList = (rows, why) => rows.slice(0, 8).map(({ g, a }) => '<tr><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener">' + day(g.date) + ' vs ' + esc(g.opp) + '</a><br><span class="note">' + esc(g.openingFull) + ' · ' + g.result + '</span></td><td class="num">' + why(a) + '</td></tr>').join('');
   if (thrown.length) h += '<div class="card"><h3>Winning positions not won</h3><table>' + gameList(thrown, (a) => { const m = a.mistakes.filter((x) => x.before >= 80).sort((x, y) => (y.before - y.after) - (x.before - x.after))[0]; return m ? 'move ' + (Math.floor(m.ply / 2) + 1) + ' ' + esc(m.san) : ''; }) + '</table></div>';
   if (missed.length) h += '<div class="card"><h3>Missed mates</h3><table>' + gameList(missed, (a) => { const m = a.mistakes.find((x) => x.mateMissed); return 'move ' + (Math.floor(m.ply / 2) + 1) + ' (played ' + esc(m.san) + ')'; }) + '</table></div>';
-  out.innerHTML = h + '</div>';
+  out.innerHTML = targetsCard() + h + '</div>';
 }
+// The seven tactical targets, with the games where each was there and missed. The answer isn't given away: a tap opens it as a puzzle.
+function targetsCard() {
+  const list = buildPuzzles().filter((p) => p.m.t);
+  if (!list.length) return '';
+  const row = (p) => '<button type="button" class="tgame" data-focus="' + esc(p.id) + '"><span>' + (SOLVED[p.id] ? '✓ ' : '') + day(p.g.date) + ' · against ' + esc(short(p.g)) + '</span><span class="note">move ' + (Math.floor(p.m.ply / 2) + 1) + ', you played <b>' + esc(p.m.san) + '</b></span></button>';
+  return '<h2 id="targets">Tactical targets you missed</h2><div class="card targets">' + Object.entries(TARGETS).map(([k, t]) => {
+    const mine = list.filter((p) => p.m.t === k), show = 10;
+    return '<details' + (mine.length ? '' : ' class="none"') + '><summary><span class="tno">' + t.no + '</span><b>' + t.name + '</b><span class="tn">' + mine.length + '</span></summary><p class="note">' + t.what + ' <b>Try this:</b> ' + t.tip + '</p>' +
+      (mine.length ? mine.slice(0, show).map(row).join('') + (mine.length > show ? '<p class="note">And ' + (mine.length - show) + ' more: choose “' + t.name + '” on the Puzzles tab.</p>' : '') : '<p class="note">None missed in these games. Well played!</p>') + '</details>';
+  }).join('') + '<p class="note">From your last ' + GAMES.filter((g) => ANALYSIS[g.id]).length + ' checked games. Tap a target to see where it was, then a game to find the move yourself.</p></div>';
+}
+$('mistakesOut').addEventListener('click', (e) => { const b = e.target.closest('[data-focus]'); if (b) openPuzzle(b.getAttribute('data-focus')); });
 
 async function analyseRecent(next) {   // next: the latest so many that haven't been checked yet (the hunt), else the choice on this tab
   if (running || !GAMES.length) return;
@@ -657,8 +679,8 @@ function buildPuzzles() {
     const a = ANALYSIS[g.id];
     if (!a) continue;
     for (const m of a.mistakes) {
-      if (!m.best || m.best === m.played || !(m.mateMissed || (m.kind === 'blunder' && m.before >= 50))) continue;
-      out.push({ id: g.id + ':' + m.ply, g, m, cat: m.mateMissed ? 'Missed mate' : m.before >= 80 ? 'Winning move missed' : 'Blunder' });
+      if (!m.best || m.best === m.played || !(m.mateMissed || (m.kind === 'blunder' && m.before >= 50) || (m.t && m.before >= 35))) continue;
+      out.push({ id: g.id + ':' + m.ply, g, m, cat: m.t ? TARGETS[m.t].name : m.mateMissed ? 'Missed mate' : m.before >= 80 ? 'Winning move missed' : 'Other mistakes' });
     }
   }
   return out;
@@ -688,7 +710,7 @@ function renderPuzzles() {
   if (pIndex >= list.length) pIndex = 0;
   const p = list[pIndex];
   const prev = moveBefore(p.id);
-  const cats = ['Missed mate', 'Winning move missed', 'Blunder'].filter((c) => PUZZLES.some((x) => x.cat === c));
+  const cats = [...Object.values(TARGETS).map((t) => t.name), 'Missed mate', 'Winning move missed', 'Other mistakes'].filter((c) => PUZZLES.some((x) => x.cat === c));
   const solved = PUZZLES.filter((x) => SOLVED[x.id]).length;
   out.innerHTML = '<div class="puzzle"><div><div class="board" id="board"></div></div><div class="card">' +
     '<div class="row" style="justify-content:space-between"><h3 style="margin:0">Puzzle ' + (pIndex + 1) + ' of ' + list.length + '</h3>' +

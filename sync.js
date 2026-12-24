@@ -25,10 +25,10 @@ function oneMonster(x, y) {
 export const mergeProgress = (a, b) => ({
   user: later(a.user, b.user) || null,
   solved: union(a.solved, b.solved, (x, y) => Math.min(x, y)),
-  analysis: union(a.analysis, b.analysis, (x, y) => ((x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : first(x, y))),   // from the stronger check
+  analysis: union(a.analysis, b.analysis, (x, y) => ((x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : first(x, y))),   // from the stronger check, then the newer way of labelling
   monsters: union(a.monsters, b.monsters, oneMonster),
   trophies: union(a.trophies, b.trophies, first),
-  focus: !a.focus || !b.focus ? a.focus || b.focus || null : a.focus.week !== b.focus.week ? (a.focus.week > b.focus.week ? a.focus : b.focus) : a.focus.at !== b.focus.at ? (a.focus.at < b.focus.at ? a.focus : b.focus) : first(a.focus, b.focus),   // this week's; the first device to choose decides
+  focus: !a.focus || !b.focus ? a.focus || b.focus || null : (a.focus.v || 0) !== (b.focus.v || 0) ? ((a.focus.v || 0) > (b.focus.v || 0) ? a.focus : b.focus) : a.focus.week !== b.focus.week ? (a.focus.week > b.focus.week ? a.focus : b.focus) : a.focus.at !== b.focus.at ? (a.focus.at < b.focus.at ? a.focus : b.focus) : first(a.focus, b.focus),   // this week's; the first device to choose decides
 });
 export const mergeGames = (a, b) => later(a, b) || null;
 // When two players turn out to be one person, their accounts and loaded games are put together, not just the latest kept
