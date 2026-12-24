@@ -2,7 +2,7 @@
 // and tablets go on giving smart reviews, and get these by sync (the strongest review of a game is always the one kept).
 import { cores, share } from './crew.js';
 import { haveFull, downloadFull, startFull } from './engine-full.js';
-import { strength, howLong } from './pace.js';
+import { strength, howLong, KEEP } from './pace.js';
 
 export function isLaptop() {
   const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // an iPad calls itself a Mac
@@ -14,7 +14,7 @@ export function teamSize(hard, kind) {
   const n = cores(), want = hard === 'half' ? Math.ceil(n / 2) : hard === 'most' ? Math.max(1, n - 1) : n, memory = navigator.deviceMemory || 4;
   return Math.max(1, Math.min(want, kind === 'full' ? Math.floor((memory - 2) / 0.6) : 32));
 }
-const LEVELS = [[16, 'Deep'], [20, 'Deepest'], [24, 'Maximum']], CHUNK = 6, MOST = 100;   // MOST: as many games a player as reviews are kept
+const LEVELS = [[16, 'Deep'], [20, 'Deepest'], [24, 'Maximum']], CHUNK = 6, MOST = KEEP;   // as many games a player as reviews are kept
 
 export function initLab(api) {
   const { $, esc, store, idb, Engine, kit } = api, out = $('labOut');

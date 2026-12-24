@@ -8,7 +8,7 @@ import { crewSize, share } from './crew.js';
 import { gameByLink } from './lichess.js';
 import { story } from './story.js';
 import { exchange, VAL } from './targets.js';
-import { initPace, howLong, strength } from './pace.js';
+import { initPace, howLong, strength, KEEP } from './pace.js';
 
 /* ---------------- Reading a PGN ---------------- */
 
@@ -167,7 +167,6 @@ export function initReview(api) {
   let R = null;            // the game on screen
   const pace = initPace(api);
   let engine = null, run = 0, deep = null, BOOK = null, crew = [], batch = null;
-  const KEEP = 100;   // saved reviews, newest first
   const wanted = () => (store.get('engine', 'lite') === 'full' ? 'full' : 'lite');
   // The engine this device has chosen; if the full one won't run here, say so and go back to the built-in one
   async function getEngine() {

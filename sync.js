@@ -2,12 +2,12 @@
 // holds a key that can reach only that repository. A round is: see what changed there, merge it with what is here, and
 // send back anything it was missing. Merging only ever adds (the best stars, the deepest review), so two devices can be
 // used at once, or offline, and nobody's progress is overwritten.
-import { strength } from './pace.js';
+import { strength, KEEP } from './pace.js';
 import { mergeRun } from './limit.js';
-const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/', KEEP = 100;
+const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
-export const APP = 1;
+export const APP = 2;   // 2: reviews in a file for each month
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */
@@ -66,6 +66,12 @@ export function mergeReviews(a, b) {
 // which ids turned out to be one person (id -> the id that is kept, always the smallest), so nothing is left behind.
 const unnamed = (p) => /^player 1$/i.test(p.name.trim()), plain = (p) => p.name.trim().toLowerCase();
 const onePerson = (p, q) => (unnamed(p) || unnamed(q) ? p.acc.some((x) => q.acc.includes(x)) : plain(p) === plain(q));
+// Reviews are by far the biggest thing saved, and the storage keeps every old version, so they are split by the month the game
+// was played in: a save then sends only the month that changed.
+export const monthOf = (it) => { const m = /^\d{4}-\d\d/.exec((it.meta && it.meta.date) || ''); return m ? m[0] : 'other'; };
+export function ofMonth(all, month) { const order = all.order.filter((id) => monthOf(all.items[id]) === month); return { order, items: Object.fromEntries(order.map((id) => [id, all.items[id]])) }; }
+// What tells two lots of reviews apart, without reading every move of them: a review never changes without one of these changing
+const gist = (r) => print(r.order.slice().sort().map((id) => { const it = r.items[id]; return [id, it.at || 0, it.depth || 0, it.eng || '', it.sum == null ? 0 : 1, it.tot ? (it.tot.w && it.tot.w.gems ? 3 : 1) : 0]; }));
 export function mergePeople(a, b) {
   const up = {}, find = (x) => { while (up[x]) x = up[x]; return x; };
   const link = (x, y) => { x = find(x); y = find(y); if (x !== y) up[x < y ? y : x] = x < y ? x : y; };
@@ -116,21 +122,21 @@ export function initSync(api) {
     return r;
   }
   const fetched = async (name) => JSON.parse(await unzip(bytesOf(await (await call(name, { headers: { Accept: 'application/vnd.github.raw+json' } })).text())));
-  async function file(shas, name, read, merge, write, empty) {
-    const seen = (st.files || (st.files = {}))[name] || {}, here = await read(), mark = print(here), there = shas[name];
+  async function file(shas, name, read, merge, write, empty, print2 = print) {
+    const seen = (st.files || (st.files = {}))[name] || {}, here = await read(), mark = print2(here), there = shas[name];
     let all = here, send;
     if (there && there !== seen.sha) {
       const remote = await fetched(name);
       all = merge(here, remote);
-      if (print(all) !== mark) await write(all);
-      send = print(all) !== print(remote);
+      if (print2(all) !== mark) await write(all);
+      send = print2(all) !== print2(remote);
     } else send = there ? mark !== seen.mark : !empty(here);
     let sha = there;
     if (send) {
       const r = await call(name, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Sync', content: btoa(b64(await zip(stable(all)))), ...(there ? { sha: there } : {}) }) });
       sha = (await r.json()).content.sha;
     }
-    if (sha) { st.files[name] = { sha, mark: print(all) }; keep(); }
+    if (sha) { st.files[name] = { sha, mark: print2(all) }; keep(); }
   }
   async function round() {
     const shas = {};
@@ -151,10 +157,17 @@ export function initSync(api) {
     if (api.moved()) return 'moved';   // the player on screen was replaced or removed: the page reopens
     const kinds = [['progress', mergeProgress, gatherProgress, api.progress, api.setProgress, (x) => !x.user && !Object.keys(x.monsters).length && !Object.keys(x.analysis).length], ['games', mergeGames, gatherGames, api.games, api.setGames, (x) => !x], ['reviews', mergeReviews, mergeReviews, api.reviews, api.setReviews, (x) => !x.order.length]];
     for (const { id, sid } of api.everyone()) for (const [kind, merge, gather, read, write, empty] of kinds) {
-      // what was saved under this person's other ids comes along too; once it is safely under the kept id, it is tidied away
-      const olds = Object.keys(who.same).filter((old) => who.same[old] === sid).map((old) => old + '.' + kind + '.txt').filter((name) => shas[name]);
+      // What was saved under this person's other ids comes along too, and reviews from before they were split by month. Once
+      // it is all safely under its proper name, it is tidied away.
+      const others = Object.keys(who.same).filter((old) => who.same[old] === sid), split = kind === 'reviews';
+      const olds = Object.keys(shas).filter((name) => others.some((old) => (split ? name.startsWith(old + '.reviews.') : name === old + '.' + kind + '.txt')) || (split && name === sid + '.reviews.txt'));
       for (const name of olds) await write(id, await fetched(name), gather);
-      await file(shas, sid + '.' + kind + '.txt', () => read(id), merge, (x) => write(id, x, merge), empty);
+      if (split) {
+        const mine = await read(id), prefix = sid + '.reviews.', there = Object.keys(shas).filter((n) => n.startsWith(prefix) && n !== prefix + 'txt').map((n) => n.slice(prefix.length, -4));
+        for (const month of [...new Set([...mine.order.map((k) => monthOf(mine.items[k])), ...there])].sort().reverse()) {
+          await file(shas, prefix + month + '.txt', async () => ofMonth(await read(id), month), merge, (x) => write(id, x, merge), empty, gist);
+        }
+      } else await file(shas, sid + '.' + kind + '.txt', () => read(id), merge, (x) => write(id, x, merge), empty);
       for (const name of olds) try { await call(name, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Sync', sha: shas[name] }) }); delete st.files[name]; } catch (e) { /* another device did it, or next time */ }
     }
     return 'done';
