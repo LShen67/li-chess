@@ -249,14 +249,14 @@ export function initReview(api) {
       const total = list.length, team = crew = await hire(total, quick);
       if (over()) { dismiss(team); return false; }
       r.eng = team[0].kind;
-      const t0 = Date.now();
+      const t0 = Date.now(), ask = pace.patient(r.eng, over);
       let did = 0, searched = 0, alive = team;
       try {
         alive = await share(team, total, async (eng, k) => {
           const i = list[k], end = endEval(r.fens[i]);
           if (end) { r.ev[i] = end; r.info[i] = { lines: [], depth: how.depth }; }   // checkmate or a draw on the board: nothing to search
           else {
-            const res = await eng.analyse(r.fens[i], { ...how, multipv: 2 });
+            const res = await ask(eng, r.fens[i], { ...how, multipv: 2 });
             if (over()) return;
             const top = res.lines[0] || { cp: 0, pv: [] };
             r.ev[i] = top.mate != null ? { mate: top.mate } : { cp: top.cp };
@@ -535,7 +535,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       scouting = true;
       try {
         if (!scout) scout = new Engine();
-        const res = await Promise.race([scout.analyse(r.fens[i], { depth: 12, multipv: 3 }), scout.died]);
+        const res = await Promise.race([scout.analyse(r.fens[i], { depth: 12, multipv: 3, most: 8 }), scout.died]);
         (r.more || (r.more = {}))[i] = res.lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) }));
         if (r === R && i === r.ply - 1) draw();
       } catch (e) { (r.more || (r.more = {}))[i] = []; if (scout) scout.w.terminate(); scout = null; }   // two arrows will do

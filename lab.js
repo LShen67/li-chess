@@ -12,7 +12,7 @@ export function isLaptop() {
 // Engines side by side are close to that many times faster, up to the number of cores. Each full one takes about half a
 // gigabyte, and the browser and the system need some too.
 export function teamSize(hard, kind) {
-  const n = cores(), want = hard === 'half' ? Math.ceil(n / 2) : hard === 'most' ? Math.max(1, n - 1) : n, memory = navigator.deviceMemory || 4;
+  const n = cores(), want = hard === 'one' ? 1 : hard === 'half' ? Math.ceil(n / 2) : hard === 'most' ? Math.max(1, n - 1) : n, memory = navigator.deviceMemory || 4;
   return Math.max(1, Math.min(want, kind === 'full' ? Math.floor((memory - 2) / 0.6) : 32));
 }
 const LEVELS = [[16, 'Deep'], [20, 'Deepest'], [24, 'Maximum']], CHUNK = 6, MOST = KEEP;   // as many games a player as reviews are kept
@@ -37,8 +37,7 @@ export function initLab(api) {
   }
   const chosen = () => plan.people.filter((p) => wants(p.id)).flatMap((p) => p.todo).sort((a, b) => (a.old ? 1 : 0) - (b.old ? 1 : 0) || b.g.date - a.g.date);
   function estimate(list, d) {
-    const one = kit.pace.per(plan.kind, d);
-    return one ? list.reduce((n, x) => n + x.g.moves.length + 1, 0) * one / teamSize(hard(), plan.kind) : null;
+    return kit.pace.takes(plan.kind, d, list.reduce((n, x) => n + x.g.moves.length + 1, 0), teamSize(hard(), plan.kind));
   }
 
   async function draw() {
@@ -58,7 +57,8 @@ export function initLab(api) {
     $('labHard').onchange = () => { put('hard', $('labHard').value); draw(); };
     $('labGo').onclick = start;
     if ($('labGet')) $('labGet').onclick = () => { trouble = ''; draw(); fetchEngine(); };
-    if (!timed && list.length && !kit.pace.per(plan.kind, depth())) { timed = true; kit.pace.time().then(() => { if (!run && $('labGo')) draw(); }); }   // a second or two of work, for the first estimate
+    if (!timed && !bg && !kit.pace.takes(KIND, SMART, 1, 1)) { timed = true; kit.pace.time().then(() => { if (!run && $('labGo')) draw(); if (!bg) drawBg(); }); }   // a second or two of work, for the first estimates
+    survey();
   }
   // The full engine comes by itself, once; until it is here, reviews on the other tabs use the small one
   async function fetchEngine() {
@@ -81,63 +81,124 @@ export function initLab(api) {
   }
 
   /* ----- older games, in the background, for the long-term statistics ----- */
-  // Half the cores, a smart review of each game, and only a small record of the result is kept. It carries on by itself
-  // whenever Li Chess is open here, until it is paused, and gives way to the deep analysis.
-  const RANGE = [['m6', 'Last 6 months'], ['m12', 'Last year'], ['m24', 'Last 2 years'], ['m240', 'Everything']], SMART = 15, AIM = strength({ depth: SMART, eng: KIND });
+  // Only a small record of each result is kept. Quick looks at every position once, smart looks again at the turning points,
+  // the others go deeper everywhere. It carries on by itself whenever Li Chess is open here, until it is paused, and gives
+  // way to the deep analysis.
+  const RANGE = [['m6', 'Last 6 months'], ['m12', 'Last year'], ['m24', 'Last 2 years'], ['m240', 'Everything']], SMART = 15;
+  const LOOKS = [[12, 'Quick'], [SMART, 'Smart'], [16, 'Deep'], [20, 'Deepest']], POWER = [['one', 'Gentle'], ['half', 'Half'], ['most', 'All but one core'], ['all', 'Everything']];
+  // What each is good for. On 23 real games, against their deepest reviews: quick was off by 2.3 points of accuracy a game (9 at
+  // most) and smart by 1.4 (5 at most); the catch rate over them all was 54% and 58%, against 58%.
+  const ABOUT = {
+    12: 'Quick looks at every move once. Good for a first picture, though a single game can be a few points off.',
+    [SMART]: 'Smart looks at every move, then again, deeper, at the key moments. Its results come very close to Deepest: plenty for these charts.',
+    16: 'Deep looks further at every move, not just the key moments.',
+    20: 'Deepest is as thorough as the deep reviews above. It takes far longer, and changes these charts little.',
+  };
   let bg = null, bgNote = '', bgAsk = false, lock = null;
-  const range = () => get('range', 'm12'), box = $('labBg');
+  let sum = null, finding = null;   // sum: how many older games there are, and what is left to do at each depth
+  const range = () => get('range', 'm12'), bgDepth = () => +get('bgDepth', SMART), bgPower = () => get('bgPower', 'half'), box = $('labBg');
+  const known = () => (sum && sum.range === range() ? sum : null), done = (h, d) => !!h && h.by >= strength({ depth: d, eng: KIND }) && h.v === VERSION;
+  const team = (k) => { const n = teamSize(k, KIND); return n + ' engine' + (n === 1 ? '' : 's'); };
+  // How long the rest takes at that depth and power; or a hundred games, while it isn't known how many there are
+  function time(d, k) {
+    const all = known() && known().all ? known() : null, s = kit.pace.takes(KIND, d, all ? all.left[d].positions : 100 * (2 * kit.pace.moves() + 1), teamSize(k, KIND));
+    return all && !all.left[d].games ? 'done' : s ? 'about ' + howLong(s) + (all ? '' : ' for 100 games') : '';
+  }
+  const dot = (t) => (t ? ' · ' + t : ''), rangeName = ([k, name]) => name + dot(known() && known().spans[k] != null ? known().spans[k] + ' games' : ''), depthName = ([d, name]) => name + dot(time(d, bgPower())), powerName = ([k, name]) => name + ': ' + team(k) + dot(time(bgDepth(), k));
+  const powers = () => POWER.filter(([k], i) => !POWER.slice(0, i).some(([x]) => teamSize(x, KIND) === teamSize(k, KIND)));   // a small laptop has fewer to choose from
+  function times() {   // the numbers in the lists, kept up to date, but not under someone's finger
+    for (const [id, list, name] of [['bgRange', RANGE, rangeName], ['bgDepth', LOOKS, depthName], ['bgPower', powers(), powerName]]) if ($(id) && document.activeElement !== $(id)) list.forEach((x, i) => { if ($(id).options[i]) $(id).options[i].textContent = name(x); });
+  }
+  function idle() {   // what there is to do, when nothing is going on
+    const all = known(), t = time(bgDepth(), bgPower());
+    if (!all) return finding ? 'Counting the older games…' : 'It runs only while Li Chess is open, and you can pause it at any time.';
+    if (!all.all) return all.missing ? '' : 'No older games found that far back.';
+    const todo = all.left[bgDepth()].games;
+    return all.all + ' older games (' + all.who + '). ' + (todo ? (todo === all.all ? 'All' : todo) + ' still to do at this depth' + (t ? ': ' + t + ' with ' + team(bgPower()) : '') + '. It runs only while Li Chess is open, and you can pause it at any time.' : 'All done at this depth.');
+  }
   function drawBg(text, share) {
     if (text != null && $('bgSay')) { $('bgSay').textContent = text; if (share != null) $('bgBar').style.width = (share * 100).toFixed(1) + '%'; return; }
-    const on = !!get('bgOn', false);
-    box.innerHTML = '<div class="card" style="margin-top:14px"><h3>Long-term statistics</h3><p style="margin:0 0 12px">Older games, analysed quietly in the background for the monthly and quarterly charts. They never become puzzles or monsters.</p><div class="row" style="align-items:flex-end"><label style="min-width:200px">How far back<select id="bgRange">' + RANGE.map(([k, name]) => '<option value="' + k + '"' + (k === range() ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></label><button class="btn' + (on ? ' ghost' : '') + '" type="button" id="bgGo">' + (on ? 'Pause' : 'Start') + '</button></div><p id="bgSay" aria-live="polite" style="margin:12px 0 0">' + esc(bgNote || (on ? (run ? 'Waiting for the deep analysis to finish.' : 'Starting…') : 'Uses half of the laptop\'s power, so you can carry on with other things.')) + '</p><div class="progress"' + (on ? '' : ' hidden') + '><i id="bgBar"></i></div>' + (bgAsk ? '<button class="btn" type="button" id="bgSign" style="margin-top:10px">Sign in with Lichess</button>' : '') + '</div>';
-    $('bgRange').onchange = async () => { put('range', $('bgRange').value); bgNote = ''; await halt(); drawBg(); background(); };
-    $('bgGo').onclick = async () => { const now = !get('bgOn', false); put('bgOn', now); bgNote = now ? '' : 'Paused. What is done stays, and it carries on from here.'; if (!now) await halt(); drawBg(); if (now) background(); };
+    const on = !!get('bgOn', false), size = teamSize(bgPower(), KIND), pick = (id, label, list) => '<label style="flex:1 1 240px">' + label + '<select id="' + id + '">' + list.map(([k, name, here]) => '<option value="' + k + '"' + (here ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></label>';
+    box.innerHTML = '<div class="card" style="margin-top:14px"><h3>Long-term statistics</h3><p style="margin:0 0 12px">Older games, analysed quietly in the background for the monthly and quarterly charts. They never become puzzles or monsters.</p><div class="row" style="align-items:flex-end">' +
+      pick('bgRange', 'How far back', RANGE.map((x) => [x[0], rangeName(x), x[0] === range()])) + pick('bgDepth', 'How deep', LOOKS.map((x) => [x[0], depthName(x), x[0] === bgDepth()])) + pick('bgPower', 'Power', powers().map((x) => [x[0], powerName(x), teamSize(x[0], KIND) === size])) +
+      '<button class="btn' + (on ? ' ghost' : '') + '" type="button" id="bgGo">' + (on ? 'Pause' : 'Start') + '</button></div><p class="note">' + ABOUT[bgDepth()] + '</p><p id="bgSay" aria-live="polite" style="margin:12px 0 0">' + esc((bgNote + ' ' + (on ? (bgNote ? '' : run ? 'Waiting for the deep analysis to finish.' : 'Starting…') : idle())).trim()) + '</p><div class="progress"' + (on ? '' : ' hidden') + '><i id="bgBar"></i></div>' + (bgAsk ? '<button class="btn" type="button" id="bgSign" style="margin-top:10px">Sign in with Lichess</button>' : '') + '</div>';
+    for (const [id, key] of [['bgRange', 'range'], ['bgDepth', 'bgDepth'], ['bgPower', 'bgPower']]) $(id).onchange = async () => { put(key, $(id).value); bgNote = ''; await halt(); drawBg(); if (get('bgOn', false)) background(); else survey(); };   // finished games stay; it goes on in the new way
+    $('bgGo').onclick = async () => { const now = !get('bgOn', false); put('bgOn', now); bgNote = now ? '' : 'Paused. What is done stays.'; if (!now) await halt(); drawBg(); if (now) background(); };
     if ($('bgSign')) $('bgSign').onclick = () => api.signIn();
   }
   async function halt() { if (!bg) return; const mine = bg; mine.stop = true; for (const e of mine.team) e.stop(); await mine.done; }
   async function awake(on) {   // keep a laptop that is plugged in from dozing off meanwhile
     try { if (on && !lock && navigator.getBattery && (await navigator.getBattery()).charging) lock = await navigator.wakeLock.request('screen'); if (!on && lock) { const l = lock; lock = null; await l.release(); } } catch (e) { lock = null; }
   }
+  // The older games of every player, with what is known of them. Fetched again once a week, or to go further back than before.
+  async function gather(stop) {
+    const r = range(), from = api.since(r), people = [];
+    let missing = null;
+    for (const p of api.people()) {
+      let old = await idb.get('old', p.id);
+      if (!old || api.since(old.range) > from || Date.now() - old.at > 7 * 864e5) {
+        drawBg('Finding ' + p.name + '\'s older games…', 0);
+        const { games, failed } = await api.older(p, from, (t) => drawBg('Finding ' + p.name + '\'s older games: ' + t));
+        if (failed) { missing = failed; const had = new Set(games.map((g) => g.id)); if (old) games.push(...old.games.filter((g) => !had.has(g.id))); }   // a site didn't answer: carry on with the rest, and ask again next time
+        old = { at: failed ? 0 : Date.now(), range: r, games };
+        await idb.set('old', old, p.id);
+      }
+      if (stop && stop()) break;
+      people.push({ p, games: old.games.filter((g) => g.date >= from), had: (await idb.get('history', p.id)) || {} });
+    }
+    const left = Object.fromEntries(LOOKS.map(([d]) => [d, { games: 0, positions: 0 }]));
+    for (const { games, had } of people) for (const g of games) for (const [d] of LOOKS) if (!done(had[g.id], d)) { left[d].games++; left[d].positions += g.moves.length + 1; }
+    const spans = Object.fromEntries(RANGE.map(([k]) => [k, api.since(k)]).filter(([, t]) => t >= from).map(([k, t]) => [k, people.reduce((n, x) => n + x.games.filter((g) => g.date >= t).length, 0)]));
+    return { range: r, people, missing, left, spans, all: people.reduce((n, x) => n + x.games.length, 0), who: people.map((x) => x.p.name + ' ' + x.games.length).join(', ') };
+  }
+  function lacking({ missing, all }) {   // what to say when a site didn't give its games
+    bgAsk = !!missing && api.needsSignIn(missing);
+    return !missing ? '' : bgAsk ? 'Lichess needs a sign-in on this laptop to find ' + (all ? 'the rest' : 'the older games') + '.' : 'Some older games couldn\'t be fetched just now. It tries again when Li Chess is next opened.';
+  }
+  async function survey() {   // count them before anything is started, so that the times can be compared
+    if (bg || finding || known()) return;
+    finding = gather();
+    if ($('bgSay')) drawBg();
+    try { sum = await finding; if (!bg) bgNote = lacking(sum); } catch (e) { console.error(e); }
+    const again = sum && !known();   // another range was chosen meanwhile
+    finding = null;
+    if (bg) return;
+    drawBg();
+    if (again) survey();
+  }
   async function background() {
     if (bg || run || !get('bgOn', false)) return;
     if (!(await haveFull())) { bgNote = 'It starts when the full-strength engine is here.'; drawBg(); return; }
-    if (bg || run) return;
+    if (finding) await finding.catch(() => {});
+    if (bg || run || !get('bgOn', false)) return;
     let finished = null;
-    const mine = bg = { stop: false, team: [], done: new Promise((ok) => { finished = ok; }) }, over = () => mine.stop, from = api.since(range());
+    const mine = bg = { stop: false, team: [], done: new Promise((ok) => { finished = ok; }) }, over = () => mine.stop, depth = bgDepth();
     bgNote = ''; bgAsk = false; drawBg();
-    let all = 0, had = 0, n = 0, sent = Date.now(), left = 0, did = 0, saving = Promise.resolve(), missing = null;
+    let n = 0, sent = Date.now(), left = 0, did = 0, saving = Promise.resolve();
     try {
-      // The older games of every player, fetched again once a week; those already done are left out
-      const todo = [];
-      for (const p of api.people()) {
-        let old = await idb.get('old', p.id);
-        if (!old || old.range !== range() || Date.now() - old.at > 7 * 864e5) {
-          drawBg('Finding ' + p.name + '\'s older games…', 0);
-          const { games, failed } = await api.older(p, from, (t) => drawBg('Finding ' + p.name + '\'s older games: ' + t));
-          if (failed) { missing = failed; const had = new Set(games.map((g) => g.id)); if (old) games.push(...old.games.filter((g) => !had.has(g.id))); }   // a site didn't answer: carry on with the rest, and ask again next time
-          old = { at: failed ? 0 : Date.now(), range: range(), games };
-          await idb.set('old', old, p.id);
-        }
-        if (over()) break;
-        const h = (await idb.get('history', p.id)) || {}, games = old.games.filter((g) => g.date >= from);
-        all += games.length;
-        for (const g of games) if (h[g.id] && h[g.id].by >= AIM && h[g.id].v === VERSION) had++; else todo.push({ p, g });
-      }
-      todo.sort((x, y) => y.g.date - x.g.date);
-      left = todo.reduce((s, x) => s + x.g.moves.length + 1, 0);
-      const size = Math.min(teamSize('half', KIND), Math.max(1, todo.length * 4));
-      for (let k = 0; k < size && todo.length && !over(); k++) try { const e = await startFull(Engine); await e.ready; mine.team.push(e); } catch (e) { if (!mine.team.length) throw e; break; }
-      const t0 = Date.now(), count = all - had, jobs = [];
-      let open = 0, next = 0;
-      const tell = () => { const s = (Date.now() - t0) / 1000; drawBg((had + n) + ' of ' + all + ' older games done' + (n > 1 ? ' · about ' + howLong(s / did * left) + ' left' : '') + ' · ' + mine.team.length + ' engine' + (mine.team.length === 1 ? '' : 's') + ' in the background', all ? (had + n) / all : 1); };
+      const found = await gather(over);
+      if (!over()) sum = found;
+      const all = found.all, todo = found.people.flatMap(({ p, games, had }) => games.filter((g) => !done(had[g.id], depth)).map((g) => ({ p, g, was: had[g.id] }))).sort((x, y) => y.g.date - x.g.date), count = todo.length, had = all - count;
+      left = found.left[depth].positions;
+      const off = ({ g, was }) => { for (const [d] of LOOKS) if (d <= depth && !done(was, d)) { found.left[d].games--; found.left[d].positions -= g.moves.length + 1; } };   // one fewer to do
+      const size = Math.min(teamSize(bgPower(), KIND), Math.max(1, count * 4));
+      for (let k = 0; k < size && count && !over(); k++) try { const e = await startFull(Engine); await e.ready; mine.team.push(e); } catch (e) { if (!mine.team.length) throw e; break; }
+      const t0 = Date.now(), jobs = [], ask = kit.pace.patient(KIND, over);
+      let open = 0, next = 0, told = 0;
+      const tell = () => {
+        const s = (Date.now() - t0) / 1000, guess = kit.pace.takes(KIND, depth, left, mine.team.length || 1), rest = n > 1 ? s / did * left : guess;
+        drawBg((had + n) + ' of ' + all + ' older games done' + (rest ? ' · about ' + howLong(rest) + ' left' : '') + ' · ' + mine.team.length + ' engine' + (mine.team.length === 1 ? '' : 's') + ' in the background', all ? (had + n) / all : 1);
+        if (Date.now() - told > 10000) { told = Date.now(); if (did >= 200 && !guess) kit.pace.learn(KIND, depth, did, s, mine.team.length); times(); }
+      };
       tell();
       const cut = (r, list, d) => { for (let a = 0; a < list.length; a += CHUNK) { jobs.push({ r, list: list.slice(a, a + CHUNK), d }); r.wait++; } };
       const settle = async (r) => {   // all its positions are in: look closer at the turning points, or finish it
         for (let i = 0; i < r.played.length; i++) kit.label(i, r);
-        const more = r.round++ < 3 ? kit.turningPoints(r).filter((i) => !r.close.has(i)) : [];
+        const more = depth === SMART && r.round++ < 3 ? kit.turningPoints(r).filter((i) => !r.close.has(i)) : [];
         if (more.length) { more.forEach((i) => r.close.add(i)); cut(r, more, 16); return; }
         open--; n++; did += r.fens.length; left -= r.fens.length;
         const { p, g } = r.from, rec = api.record(g, kit.item(r));
+        off(r.from);
         saving = saving.then(() => api.quietly(() => idb.update('history', (h) => ({ ...(h || {}), [g.id]: rec }), p.id))).then(() => api.recorded(p.id, g, rec));
         await saving;
         if (Date.now() - sent > 240000) { sent = Date.now(); api.send(); }
@@ -148,9 +209,9 @@ export function initLab(api) {
           let job = jobs.shift();
           if (!job && next < count) {   // the next game
             const x = todo[next++], r = await kit.prepare(...kit.argsOf(x.g, store.get('user', {}, x.p.id)));
-            if (r.error || r.played.length < 2) continue;
-            Object.assign(r, { from: x, depth: SMART, eng: KIND, wait: 0, round: 0, close: new Set() }); open++;
-            cut(r, r.fens.map((_, i) => i), 12); continue;
+            if (r.error || r.played.length < 2) { off(x); left -= x.g.moves.length + 1; continue; }   // it can't be read
+            Object.assign(r, { from: x, depth, eng: KIND, wait: 0, round: 0, close: new Set() }); open++;
+            cut(r, r.fens.map((_, i) => i), depth === SMART ? 12 : depth); continue;
           }
           if (!job) { if (!open) return; await new Promise((ok) => setTimeout(ok, 60)); continue; }
           try {
@@ -158,7 +219,7 @@ export function initLab(api) {
               if (over()) return;
               const end = kit.endEval(job.r.fens[i]);
               if (end) { job.r.ev[i] = end; job.r.info[i] = { lines: [], depth: job.d }; continue; }
-              const res = await Promise.race([eng.analyse(job.r.fens[i], { depth: job.d, multipv: 2 }), eng.died]);
+              const res = await Promise.race([ask(eng, job.r.fens[i], { depth: job.d, multipv: 2 }), eng.died]);
               if (over()) return;
               const top = res.lines[0] || { cp: 0, pv: [] };
               job.r.ev[i] = top.mate != null ? { mate: top.mate } : { cp: top.cp };
@@ -171,9 +232,8 @@ export function initLab(api) {
       awake(true);
       await Promise.all(mine.team.slice().map(worker));
       await saving;
-      if (did >= 200) kit.pace.learn(KIND, SMART, did, (Date.now() - t0) / 1000, mine.team.length);
-      if (!over()) bgNote = all ? 'All ' + all + ' older games are done. New ones join by themselves as time goes by.' : missing ? '' : 'No older games found that far back.';
-      if (!over() && missing) { bgAsk = api.needsSignIn(missing); bgNote = (bgNote + ' ' + (bgAsk ? 'Lichess needs a sign-in on this laptop to fetch the rest.' : 'Some older games couldn\'t be fetched just now. It tries again when Li Chess is next opened.')).trim(); }
+      if (did >= 200) kit.pace.learn(KIND, depth, did, (Date.now() - t0) / 1000, mine.team.length);
+      if (!over()) bgNote = ((all ? 'All ' + all + ' older games are done. New ones join by themselves as time goes by.' : found.missing ? '' : 'No older games found that far back.') + ' ' + lacking(found)).trim();
     } catch (e) {
       bgNote = 'It stopped: ' + (e.message || 'something went wrong') + '.';
       console.error(e);
@@ -211,7 +271,7 @@ export function initLab(api) {
         try { const e = await startFull(Engine); await e.ready; mine.team.push(e); say('Starting the engines: ' + mine.team.length + ' of ' + n); } catch (e) { if (!mine.team.length) throw e; break; }   // no room for another: carry on with these
       }
       t0 = Date.now();
-      const finish = (r) => {
+      const ask = kit.pace.patient(kind, over), finish = (r) => {
         for (let i = 0; i < r.played.length; i++) kit.label(i, r);
         const item = kit.item(r), id = kit.idOf(r), who = r.from.p, side = r.from.g.color === 'white' ? 'w' : 'b', was = r.from.old && r.from.old.tot && r.from.old.tot[side] ? r.from.old.tot[side].acc : null;
         saving = saving.then(async () => {
@@ -231,7 +291,7 @@ export function initLab(api) {
           const end = kit.endEval(r.fens[i]);
           if (end) { r.ev[i] = end; r.info[i] = { lines: [], depth: d }; }
           else {
-            const res = await eng.analyse(r.fens[i], { depth: d, multipv: 2 });
+            const res = await ask(eng, r.fens[i], { depth: d, multipv: 2 });
             if (over()) return;
             const top = res.lines[0] || { cp: 0, pv: [] };
             r.ev[i] = top.mate != null ? { mate: top.mate } : { cp: top.cp };

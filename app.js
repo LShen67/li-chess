@@ -443,7 +443,8 @@ class Engine {
     return p;
   }
   // The best few lines (scores from White's point of view), deepest first seen last; onInfo hears them as they deepen
-  analyse(fen, { depth = 16, multipv = 1, onInfo } = {}) {
+  // most: give up after so many seconds, with the best found by then
+  analyse(fen, { depth = 16, multipv = 1, most, onInfo } = {}) {
     const job = async () => {
       const sign = fen.split(' ')[1] === 'w' ? 1 : -1, lines = [];
       const f = (l) => {
@@ -456,7 +457,7 @@ class Engine {
       this.listeners.push(f);
       this.w.postMessage('setoption name MultiPV value ' + multipv);
       this.w.postMessage('position fen ' + fen);
-      const bm = await this.cmd('go depth ' + depth, (l) => l.startsWith('bestmove'));
+      const bm = await this.cmd('go depth ' + depth + (most ? ' movetime ' + Math.ceil(most * 1000) : ''), (l) => l.startsWith('bestmove'));
       this.listeners = this.listeners.filter((x) => x !== f);
       this.w.postMessage('setoption name MultiPV value 1');
       const best = bm.split(' ')[1];
