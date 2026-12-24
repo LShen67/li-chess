@@ -5,7 +5,7 @@ import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initHunt } from './hunt.js';
 import { trendCard, pickFocus, weekOf } from './trends.js';
 import { coachPage, catchCard } from './coach.js';
-import { dangerOf, dangerId, plyOf, askOf, trickOf } from './danger.js';
+import { dangerOf, dangerId, plyOf, trickOf } from './danger.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
 import { versusCard } from './versus.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
@@ -380,10 +380,10 @@ function openCoach() {
 }
 $('coachClose').onclick = () => { document.body.classList.remove('coaching'); window.scrollTo(0, 0); };
 $('coachPrint').onclick = () => window.print();
-function openPuzzle(id) {
+function openPuzzle(id, stay) {   // stay: picked from the list on the page, so the filter is left as it is
   const at = PUZZLES.find((p) => p.id === id);
   pGave = !!(at && at.gave);
-  pFilter = at && at.t ? at.t : 'all';
+  if (!stay) pFilter = at && at.t ? at.t : 'all';
   pNow = id;
   puzzlesOld = false;
   openTab('practise');
@@ -769,6 +769,14 @@ function boardHtml(fen, flip, sel, targets, last, hint) {
   }
   return h;
 }
+// What the puzzle is about: only said when asked for, or once it is solved
+function theme() {
+  const p = pState.p, t = TARGETS[p.t], el = $('pTheme');
+  if (!el) return;
+  el.innerHTML = '<b>' + (t ? t.no + '. ' + t.name : p.cat) + '.</b> ' + (t ? t.clue : p.m.mateMissed ? 'There is a checkmate to be found.' : p.m.before >= 80 ? 'You were winning here. Find the move that keeps it that way.' : 'None of the seven targets this time: look for the strongest, safest move.');
+  el.hidden = false;
+  $('pHint').disabled = true;
+}
 const better = (p, prev) => '<b>' + (p.g.color === 'white' ? 'White' : 'Black') + ' to move.</b> ' + (prev ? esc(p.g.opp) + ' just played <b>' + esc(prev.san) + '</b> (marked on the board). ' : '') + 'Find a ' + (p.gave ? 'safer' : 'better') + ' move than the one you played.';
 function renderPuzzles() {
   PUZZLES = buildPuzzles();
@@ -792,7 +800,7 @@ function renderPuzzles() {
   const wire = () => {
     for (const b of out.querySelectorAll('[data-chip]')) b.onclick = () => { pFilter = b.getAttribute('data-chip'); pNow = null; renderPuzzles(); };
     for (const b of out.querySelectorAll('[data-pgave]')) b.onclick = () => { pGave = b.getAttribute('data-pgave') === '1'; pFilter = 'all'; pNow = null; pState = pState || {}; renderPuzzles(); };
-    for (const b of out.querySelectorAll('[data-focus]')) b.onclick = () => openPuzzle(b.getAttribute('data-focus'));
+    for (const b of out.querySelectorAll('[data-focus]')) b.onclick = () => openPuzzle(b.getAttribute('data-focus'), true);
     if ($('pOld')) $('pOld').onclick = () => { pSolved = !pSolved; if (!pSolved) pNow = null; renderPuzzles(); };
   };
   if (!p) {   // nothing left here
@@ -806,11 +814,11 @@ function renderPuzzles() {
   out.innerHTML = chips + '<div class="puzzle"><div><div class="board" id="board"></div></div><div class="card">' +
     '<div class="row" style="justify-content:space-between"><h3 style="margin:0">' + (list.includes(p) ? 'Puzzle ' + (list.indexOf(p) + 1) + ' of ' + list.length : 'A puzzle you have solved') + '</h3>' +
     '</div>' +
-    '<p style="margin:10px 0 4px"><span class="tag" style="margin:0">' + p.cat + '</span> ' + (SOLVED[p.id] ? '<span class="tag">solved</span>' : '') + '</p>' +
-    '<p id="pAsk">' + (p.gave ? 'You played <b>' + esc(p.m.san) + '</b> (marked on the board). Now be the other player. <b>' + askOf(p.gave, 'they') + '</b>' : better(p, prev)) + '</p>' +
+    (SOLVED[p.id] ? '<p style="margin:10px 0 4px"><span class="tag" style="margin:0">solved</span></p>' : '') +
+    '<p id="pAsk">' + (p.gave ? 'You played <b>' + esc(p.m.san) + '</b> (marked on the board). Now be the other player. <b>What is their best move?</b>' : better(p, prev)) + '</p>' +
     '<p class="note">From your game vs ' + esc(p.g.opp) + ', ' + day(p.g.date) + ' (' + (SPEED[p.g.speed] || '') + ', move ' + (Math.floor(p.m.ply / 2) + 1) + '). You played <b>' + esc(p.m.san) + '</b>, which took your winning chances from ' + p.m.before + '% to ' + p.m.after + '%. <button type="button" class="linky" id="pGame">See it in the game</button></p>' +
-    '<div class="verdict" id="verdict" aria-live="polite"></div>' +
-    '<div class="row"><button class="btn ghost" type="button" id="pPrev">Previous</button><button class="btn ghost" type="button" id="pShow">Show answer</button><button class="btn" type="button" id="pNext">Next</button></div>' +
+    '<div class="verdict" id="verdict" aria-live="polite"></div><p class="p-hint" id="pTheme" aria-live="polite" hidden></p>' +
+    '<div class="row p-row"><button class="btn ghost" type="button" id="pPrev">Previous</button><button class="btn ghost" type="button" id="pHint">Hint</button><button class="btn ghost" type="button" id="pShow">Show answer</button><button class="btn" type="button" id="pNext">Next</button></div>' +
     '<p class="note">Solved ' + solved + ' of ' + kind.length + '. ' + (put ? put + ' ' : '') + 'Tap a piece, then where it should go.</p></div></div><details class="more"><summary>Choose by game (' + list.length + ')</summary>' + list.map(row).join('') + '</details>';
   if (scrolled) out.querySelector('.chips').scrollLeft = scrolled;
   const from = p.gave ? [p.m.played.slice(0, 2), p.m.played.slice(2, 4)] : prev ? [prev.from, prev.to] : null, goal = p.gave || p.m;
@@ -818,6 +826,7 @@ function renderPuzzles() {
   drawPuzzle();
   wire();
   $('pGame').onclick = () => seeGame(p.g, p.m.ply + (pState.goal.danger ? 1 : 0));   // the position on the board now
+  $('pHint').onclick = theme;
   $('pPrev').onclick = () => move(-1);
   $('pNext').onclick = () => move(1);
   $('pShow').onclick = () => {
@@ -927,6 +936,7 @@ function solved(text) {
   SOLVED[pState.p.id] = Date.now();
   store.set('solved', SOLVED);
   say(text, 'ok');
+  theme();
 }
 
 /* ---------------- Start-up ---------------- */
