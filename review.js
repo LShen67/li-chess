@@ -7,6 +7,7 @@ import { haveFull, downloadFull, removeFull, startFull } from './engine-full.js'
 import { crewSize, share } from './crew.js';
 import { gameByLink } from './lichess.js';
 import { story } from './story.js';
+import { initPace, howLong } from './pace.js';
 
 /* ---------------- Reading a PGN ---------------- */
 
@@ -149,6 +150,25 @@ export function accuracy(evals) {
   return { w: one(sides.w), b: one(sides.b) };
 }
 
+// The smart review: every position is checked quickly, then only the turning points are looked at closely. SMART is how it
+// is stored among the depths: better than a quick review (12), not quite a deep one (16).
+export const SMART = 15, QUICK_LOOK = { depth: 12 }, CLOSE_LOOK = { depth: 16 };
+// The positions worth that closer look, given a game's labels so far: those either side of a move that cost something, or
+// that may have been the only good one, or a sacrifice
+export function turningPoints({ played, info, cls, bookTo }) {
+  const need = new Set();
+  cls.forEach((c, i) => {
+    if (!c || i + 1 <= bookTo || c.kind === 'forced') return;
+    const l = info[i].lines, side = played[i].color, gap = l[1] ? winOf(l[0], side) - winOf(l[1], side) : 0;
+    if (c.loss >= 6 || c.hadMate || ['brilliant', 'great', 'miss', 'mistake', 'blunder'].includes(c.kind) || (c.isBest && gap >= 7 && c.wb >= 40 && winOf(l[1], side) < 80)) { need.add(i); need.add(i + 1); }
+  });
+  return [...need].filter((i) => info[i] && info[i].lines.length).sort((a, b) => a - b);
+}
+
+// Accuracy in colour. The bands suit the players this was made for: they average about 81, so 85 is decent and 90 amazing.
+export const BANDS = [[90, 'amazing', '90+ amazing'], [85, 'decent', '85+ decent'], [80, 'average', '80+ average'], [70, 'below', '70+ below average'], [0, 'low', 'under 70']];
+export const accBand = (a) => BANDS.find(([from]) => Math.round(a) >= from)[1];
+
 /* ---------------- The page ---------------- */
 
 export function initReview(api) {
@@ -156,6 +176,7 @@ export function initReview(api) {
   const root = $('tab-review');
   if (!root) return;
   let R = null;            // the game on screen
+  const pace = initPace(api);
   let engine = null, run = 0, deep = null, BOOK = null, crew = [], batch = null;
   const KEEP = 100;   // saved reviews, newest first
   const wanted = () => (store.get('engine', 'lite') === 'full' ? 'full' : 'lite');
@@ -177,7 +198,8 @@ export function initReview(api) {
     return e;
   }
   // The engines for one review: the usual one, plus helpers that are closed when it ends
-  async function hire(jobs) {
+  async function hire(jobs, quick) {
+    if (quick && wanted() === 'full') return Array.from({ length: Math.min(jobs, crewSize(store.get('power', 'fast'), 'lite')) }, () => { const e = new Engine(); e.kind = 'lite'; return e; });   // the quick look doesn't need the full engine
     const first = await getEngine(), n = Math.min(jobs, crewSize(store.get('power', 'fast'), first.kind));
     const more = await Promise.all(Array.from({ length: n - 1 }, async () => {
       try { const e = first.kind === 'full' ? await startFull(Engine) : new Engine(); e.kind = first.kind; return e; } catch (err) { return null; }   // not enough memory for another: carry on with fewer
@@ -227,66 +249,89 @@ export function initReview(api) {
   }
 
   async function analyse(depth) {
-    const mine = ++run, r = R;
+    const mine = ++run, r = R, over = () => mine !== run, smart = depth === SMART, began = Date.now();
     stopDeep();
-    r.depth = depth; r.done = false;
+    r.depth = depth; r.done = r.first = false;
     $('rvStop').hidden = false;
-    status('Checking the first position' + (depth >= 20 ? ' (each one takes a while at this depth)' : '') + '…', 0);
-    const total = r.fens.length, team = crew = await hire(total), over = () => mine !== run;
-    if (over()) { dismiss(team); return; }
-    r.eng = team[0].kind;
     stayAwake(true);
-    const t0 = Date.now();
-    let did = 0, searched = 0, alive = team;
-    try {
-      alive = await share(team, total, async (eng, i) => {
-        const end = endEval(r.fens[i]);
-        if (end) { r.ev[i] = end; r.info[i] = { lines: [], depth }; }   // checkmate or a draw on the board: nothing to search
-        else {
-          const res = await eng.analyse(r.fens[i], { depth, multipv: 2 });
-          if (over()) return;
-          const top = res.lines[0] || { cp: 0, pv: [] };
-          r.ev[i] = top.mate != null ? { mate: top.mate } : { cp: top.cp };
-          r.info[i] = { depth, lines: res.lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) })) };
-          searched++;
-        }
-        did++;
-        if (i) label(i - 1);
-        if (i < r.played.length) label(i);
-        const left = (Date.now() - t0) / did * (total - did) / 1000;
-        status('Checked ' + did + ' of ' + total + ' positions' + (team.length > 1 ? ', ' + team.length + ' at a time' : '') + (searched > team.length * 2 && left > 5 ? ' · about ' + (left > 90 ? Math.round(left / 60) + ' min' : Math.round(left / 5) * 5 + ' s') + ' left' : ''), did / total);
-        if (r === R) draw(true);
-      }, over);
-    } catch (e) {
+    // Check these positions, several at a time; false if stopped
+    const pass = async (list, how, say, from, to, quick) => {
+      status(say + '…', from);
+      const total = list.length, team = crew = await hire(total, quick);
+      if (over()) { dismiss(team); return false; }
+      r.eng = team[0].kind;
+      const t0 = Date.now();
+      let did = 0, searched = 0, alive = team;
+      try {
+        alive = await share(team, total, async (eng, k) => {
+          const i = list[k], end = endEval(r.fens[i]);
+          if (end) { r.ev[i] = end; r.info[i] = { lines: [], depth: how.depth }; }   // checkmate or a draw on the board: nothing to search
+          else {
+            const res = await eng.analyse(r.fens[i], { ...how, multipv: 2 });
+            if (over()) return;
+            const top = res.lines[0] || { cp: 0, pv: [] };
+            r.ev[i] = top.mate != null ? { mate: top.mate } : { cp: top.cp };
+            r.info[i] = { depth: how.depth, lines: res.lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) })) };
+            searched++;
+          }
+          did++;
+          if (i) label(i - 1);
+          if (i < r.played.length) label(i);
+          const left = (Date.now() - t0) / did * (total - did) / 1000;
+status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left) + ' left' : '…'), from + (to - from) * did / total);
+          if (r === R) draw(true);
+        }, over);
+      } catch (e) {
+        dismiss(team);
+        if (team.includes(engine)) { engine.w.terminate(); engine = null; }
+        if (over()) return false;
+        r.failed = true;
+        run++;
+        $('rvStop').hidden = true;
+        stayAwake(false);
+        status('The engine stopped unexpectedly' + (r.eng === 'full' ? ': this device may be short of memory for the full one. Try the standard engine.' : '. Try again, or choose a gentler speed.'));
+        return false;
+      }
+      if (over()) { dismiss(team); return false; }
+      if (team.includes(engine) && !alive.includes(engine)) engine = alive[0];   // the usual one was lost: keep one that wasn't
       dismiss(team);
-      engine = null;
-      if (over()) return;
-      r.failed = true;
-      run++;
-      $('rvStop').hidden = true;
-      stayAwake(false);
-      status('The engine stopped unexpectedly' + (r.eng === 'full' ? ': this device may be short of memory for the full one. Try the standard engine.' : '. Try again, or choose a gentler speed.'));
-      return;
+      for (let i = 0; i < r.played.length; i++) label(i);   // a miss depends on the move before, so label in order once more
+      return true;
+    };
+    const all = r.fens.map((_, i) => i);
+    if (!smart) { if (!(await pass(all, { depth }, 'Checking the game', 0, 1))) return; }
+    else {
+      if (!(await pass(all, QUICK_LOOK, 'Quick check', 0, 0.3, true))) return;
+      r.first = true;   // there is a whole review to read already
+      if (r === R) draw();
+      const close = new Set();
+      for (let round = 0; round < 3; round++) {   // a closer look can turn up another turning point next to it
+        const list = turningPoints(r).filter((i) => !close.has(i));
+        if (!list.length) break;
+        if (!(await pass(list, CLOSE_LOOK, 'Ready to read. Looking closer at the turning points', round ? 0.95 : 0.3, round ? 1 : 0.95))) return;
+        list.forEach((i) => close.add(i));
+      }
+      r.eng = wanted();
     }
-    if (over()) { dismiss(team); return; }
-    if (!alive.includes(engine)) engine = alive[0];   // the usual one was lost: keep one that wasn't
-    dismiss(team);
-    for (let i = 0; i < r.played.length; i++) label(i);   // a miss depends on the move before, so label in order once more
     r.done = true;
     $('rvStop').hidden = true;
     stayAwake(false);
-    status('Checked ' + r.played.length + ' moves at depth ' + depth + (r.eng === 'full' ? ' with the full engine' : '') + '.', 1);
+    const took = (Date.now() - began) / 1000;
+    pace.learn(r.eng, depth, r.fens.length, took);
+    offers();
+    status('Checked in ' + howLong(took) + ' ' + how(r) + '.', 1);
     r.saved = await save(r);
     if (!r.saved) status('Checked, but this device had no room to save it.', 1);
     if (r === R) draw();
   }
+  const how = (r) => (r.depth === SMART ? 'with a smart review' : 'at depth ' + r.depth) + (r.eng === 'full' ? (r.depth === SMART ? ' and' : ' with') + ' the full engine' : '');
   function stopReview() {   // leave what has been checked on screen; nothing is saved
     if (!R || R.done) return;
     run++;
     for (const e of crew) e.stop();
     $('rvStop').hidden = true;
     stayAwake(false);
-    status('Stopped after ' + R.cls.filter(Boolean).length + ' of ' + R.played.length + ' moves.');
+    status(R.first ? 'Stopped during the closer look. The quick check is still here to read, but isn\'t saved.' : 'Stopped before the end, so this review isn\'t saved.');
   }
   function status(text, share) { $('rvStatus').textContent = (batch ? batch.say : '') + text; if (share != null) $('rvBar').style.width = Math.round(share * 100) + '%'; }
 
@@ -331,9 +376,10 @@ export function initReview(api) {
       const m = all.items[id].meta;
       return '<button type="button" class="rv-chip" data-open="' + id + '"><b>' + esc((m.white || 'White') + ' v ' + (m.black || 'Black')) + (m.date ? ' · ' + esc(m.date) : '') + '</b>' + (all.items[id].sum ? '<span>' + esc(all.items[id].sum) + '</span>' : '') + '</button>';
     };
-    const when = (id) => all.items[id].meta.date || new Date(all.items[id].at).toISOString().slice(0, 10), list = all.order.slice().sort((a, b) => (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));   // latest game first
+    const shown = all.order.filter((id) => all.items[id].moves.length > 20 || !all.items[id].meta.gid);   // not the ones over within 10 moves, unless pasted in on purpose
+    const when = (id) => all.items[id].meta.date || new Date(all.items[id].at).toISOString().slice(0, 10), list = shown.slice().sort((a, b) => (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));   // latest game first
     const rest = list.slice(6);
-    $('rvRecent').innerHTML = all.order.length ? '<h3>Saved reviews (' + all.order.length + ')</h3><div class="row">' + list.slice(0, 6).map(chip).join('') + '</div>' +
+    $('rvRecent').innerHTML = shown.length ? '<h3>Saved reviews (' + shown.length + ')</h3><div class="row">' + list.slice(0, 6).map(chip).join('') + '</div>' +
       (rest.length ? '<details><summary>Show the other ' + rest.length + '</summary><div class="row">' + rest.map(chip).join('') + '</div></details>' : '') : '';
     fillPick(all);
     api.saved(all);
@@ -346,12 +392,12 @@ export function initReview(api) {
   async function open(id) {
     const all = (await idb.get('reviews')) || { items: {} }, it = all.items[id];
     if (!it) return;
-    const r = build(it.moves, it.meta, it.clocks);
+    const r = await prepare(it.moves, it.meta, it.clocks);   // with the opening names, or book moves would lose their label
     if (r.error) return;
     r.ev = it.ev; r.info = it.info; r.depth = it.depth; r.eng = it.eng; r.done = true;
     show(r);
     for (let i = 0; i < r.played.length; i++) label(i);
-    status('Checked ' + r.played.length + ' moves at depth ' + r.depth + (r.eng === 'full' ? ' with the full engine' : '') + ' on ' + new Date(it.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + '.', 1);
+    status('Checked on ' + new Date(it.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + how(r) + '.', 1);
     draw();
   }
 
@@ -510,7 +556,7 @@ export function initReview(api) {
       '<span class="rv-clock">' + lastClock(side) + '</span>';
     $('rvTop').innerHTML = player(r.flip ? 'w' : 'b');
     $('rvBottom').innerHTML = player(r.flip ? 'b' : 'w');
-    const t = r.done ? tale(r) : '';
+    const t = r.done || r.first ? tale(r) : '';
     $('rvStory').hidden = !t;
     $('rvStory').textContent = t;
     drawCoach(); drawGraph(); drawSummary(); drawMoves();
@@ -547,12 +593,13 @@ export function initReview(api) {
   function drawSummary() {
     const r = R, counts = { w: {}, b: {} };
     r.cls.forEach((c, i) => { if (c) counts[r.played[i].color][c.kind] = (counts[r.played[i].color][c.kind] || 0) + 1; });
-    const acc = r.done && r.ev.every(Boolean) ? accuracy(r.ev) : null;
+    const acc = (r.done || r.first) && r.ev.every(Boolean) ? accuracy(r.ev) : null;
+    const tint = (a) => (a == null ? '…' : '<span class="ac ac-' + accBand(a) + '">' + a.toFixed(1) + '%</span>');
     const cell = (side, k) => (counts[side][k] ? '<button type="button" class="rv-count" data-next="' + side + k + '">' + counts[side][k] + '</button>' : '<span class="note">0</span>');
     $('rvSummary').innerHTML = '<table class="rv-sum"><tr><th></th><th class="num">' + esc(r.meta.white) + '</th><th class="num">' + esc(r.meta.black) + '</th></tr>' +
-      '<tr class="acc"><td>Accuracy</td><td class="num">' + (acc && acc.w != null ? acc.w.toFixed(1) + '%' : '…') + '</td><td class="num">' + (acc && acc.b != null ? acc.b.toFixed(1) + '%' : '…') + '</td></tr>' +
+      '<tr class="acc"><td>Accuracy</td><td class="num">' + tint(acc && acc.w) + '</td><td class="num">' + tint(acc && acc.b) + '</td></tr>' +
       ORDER.filter((k) => counts.w[k] || counts.b[k] || !['forced', 'book', 'brilliant', 'great', 'miss'].includes(k)).map((k) => '<tr><td>' + badge(k) + ' ' + KINDS[k].label + '</td><td class="num">' + cell('w', k) + '</td><td class="num">' + cell('b', k) + '</td></tr>').join('') + '</table>' +
-      '<p class="note">Tap a number to step through those moves. ' + (r.depth ? 'Stockfish' + (r.eng === 'full' ? ', full engine' : '') + ', depth ' + r.depth + '.' : '') + '</p>';
+      '<p class="note">Tap a number to step through those moves. ' + (r.depth ? 'Stockfish' + (r.eng === 'full' ? ', full engine' : '') + (r.depth === SMART ? ', smart review.' : ', depth ' + r.depth + '.') : '') + '</p>';
   }
 
   function drawMoves() {
@@ -624,6 +671,19 @@ export function initReview(api) {
     if (deep === mine) { deep = null; $('rvDeepGo').textContent = 'Look deeper at this position'; }
   }
 
+  /* ----- how long each choice takes here, for a game of the usual length ----- */
+  const NAMES = [[SMART, 'Smart (recommended)'], [12, 'Quick'], [16, 'Deep'], [20, 'Deepest'], [24, 'Maximum']];
+  function offers() {
+    const kind = wanted(), d = $('rvDepth'), m = $('rvMany'), at = d.value, now = m.value, say = (s, n) => (s ? ' · about ' + howLong(s * n) : '');
+    d.innerHTML = NAMES.map(([v, name]) => '<option value="' + v + '">' + name + say(pace.game(kind, v), 1) + '</option>').join('');
+    d.value = at;
+    m.innerHTML = [5, 10, 20, 50].map((n) => '<option value="' + n + '">My last ' + n + say(pace.game(kind, +d.value), n) + '</option>').join('');
+    m.value = now;
+    $('rvTimes').textContent = 'Times are for your average game (' + pace.moves() + ' moves) on this device, and get more accurate as you review.';
+  }
+  $('rvDepth').onchange = offers;
+  document.addEventListener('change', (e) => { if (e.target.classList.contains('power')) offers(); });
+
   /* ----- which engine ----- */
   let loading = null;
   async function engineBox(message) {
@@ -635,7 +695,7 @@ export function initReview(api) {
     $('rvEngineDrop').hidden = !stored || !!loading;
     if (!loading || message) $('rvEngineText').textContent = message || (stored ? 'The full engine is stored on this device (99 MB).' : 'The full engine is a one-time 99 MB download, kept on this device. Best on Wi-Fi.');
   }
-  $('rvEngine').onchange = () => { store.set('engine', $('rvEngine').value); engineBox(); };
+  $('rvEngine').onchange = () => { store.set('engine', $('rvEngine').value); engineBox(); offers(); };
   $('rvEngineGet').onclick = async () => {
     if (loading) { loading.abort(); return; }
     const mine = loading = new AbortController();
@@ -650,6 +710,7 @@ export function initReview(api) {
   $('rvEngineDrop').onclick = async () => {
     await removeFull();
     store.set('engine', 'lite');
+    offers();
     engineBox('Removed. The standard engine will be used.');
   };
   engineBox();
@@ -698,5 +759,5 @@ export function initReview(api) {
     $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' as ' + g.color + ' v ' + esc(api.short(g)) + ' · ' + esc(g.opening) + '</option>').join('');
   }
   recent().then(() => setTimeout(writeTales, 1500));
-  return { fillPick, shown: () => { fillPick(); if (R) drawGraph(); }, state: () => R, openGame, savedId, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, savedId, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

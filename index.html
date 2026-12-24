@@ -65,6 +65,10 @@
   td { padding: 6px 6px 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
   td.num, th.num { text-align: right; white-space: nowrap; }
   .recent td { vertical-align: middle; white-space: nowrap; padding: 4px 5px 4px 0; } .recent th { vertical-align: bottom; padding-right: 5px; } .recent .side img { vertical-align: -5px; margin-right: 3px; } .recent .rv-k { margin: 0; }
+  /* accuracy, from deep green (amazing) to red */
+  .ac { display: inline-block; padding: 3px 7px; border-radius: 9px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ac-amazing { background: #0E7A3F; color: #fff; } .ac-decent { background: #A9DDA6; color: #11371A; } .ac-average { background: #F5E08A; color: #3D3200; } .ac-below { background: #F9C38B; color: #4A2400; } .ac-low { background: #F0A29A; color: #4A0F0A; }
+  .avg { margin: 0 0 10px; font-weight: 600; } .bands { display: flex; flex-wrap: wrap; gap: 5px; margin: 12px 0 0; } .bands .ac { font-size: 12px; font-weight: 600; }
   .rg { border: 0; background: none; padding: 10px 0 10px 8px; min-height: 40px; color: var(--accent); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
   @media (max-width: 430px) { .recent, .recent .rg { font-size: 13px; } .recent th { font-size: 11px; } .recent td, .recent th { padding-right: 4px; } .recent td:last-child, .recent th:last-child { padding-right: 0; } }
   @media (max-width: 405px) { .recent .side img { display: none; } .recent .rg { padding-left: 2px; } }
@@ -172,7 +176,7 @@
     <div class="setup">
       <label>Chess.com username<input id="cc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
       <label>Lichess username<input id="li" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
-      <label>Games to look at (rapid and classical only)<select id="max"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20">Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1,000</option><option value="m3">Last 3 months</option><option value="m6">Last 6 months</option></select></label>
+      <label>Games to look at (rapid and classical, over 10 moves)<select id="max"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20">Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1,000</option><option value="m3">Last 3 months</option><option value="m6">Last 6 months</option></select></label>
       <div><button class="btn" id="load" type="button">Load my games</button></div>
     </div>
     <p class="note" id="loadStatus" aria-live="polite"></p>
@@ -217,11 +221,12 @@
         <h3>Review a game move by move</h3>
         <label>Paste a Lichess game link, or the game itself (PGN)<textarea id="rvPgn" rows="4" spellcheck="false" autocapitalize="off" placeholder='https://lichess.org/…   or   1. e4 c5 2. Nf3 …'></textarea></label>
         <div class="row" style="margin-top:10px; align-items:flex-end">
-          <label style="min-width:190px">How deep<select id="rvDepth"><option value="12">Quick (depth 12)</option><option value="16" selected>Deep (depth 16)</option><option value="20">Deepest (depth 20, slow)</option><option value="24">Maximum (depth 24, very slow)</option></select></label>
+          <label style="min-width:190px">How deep<select id="rvDepth"><option value="15">Smart (recommended)</option><option value="12">Quick</option><option value="16">Deep</option><option value="20">Deepest</option><option value="24">Maximum</option></select></label>
           <label style="min-width:230px">Engine<select id="rvEngine"><option value="lite">Standard (built in)</option><option value="full">Full strength (99 MB, once)</option></select></label>
           <label style="min-width:190px">Speed<select class="power"></select></label>
           <button class="btn" id="rvGo" type="button">Review this game</button>
         </div>
+        <p class="note" id="rvTimes"></p>
         <div class="row" id="rvEngineBox" style="margin-top:10px" hidden><span class="note" style="margin:0" id="rvEngineText" aria-live="polite"></span><button class="btn ghost" type="button" id="rvEngineGet">Download 99 MB</button><button class="btn ghost" type="button" id="rvEngineDrop">Remove it</button></div>
         <label id="rvPickWrap" style="margin-top:12px" hidden>Or pick one<select id="rvPick"></select></label>
         <div id="rvManyWrap" style="margin-top:14px" hidden>
@@ -265,6 +270,7 @@
         </div>
       </div>
       <details class="card rv-how"><summary>How moves are labelled</summary>
+        <p>A <b>smart</b> review checks every move quickly, then looks closely only at the turning points: moves that cost something, and the best chances found or missed. <b>Quick</b>, <b>Deep</b>, <b>Deepest</b> and <b>Maximum</b> look 12, 16, 20 and 24 half-moves ahead at every move.</p>
         <p>Each move is compared with Stockfish's best move, by how much it changes the chance of winning (Lichess's published scale, 0 to 100).</p>
         <p>The arrows are the three best moves in the position before the one just played: the thicker the arrow, the stronger the move.</p>
         <ul>

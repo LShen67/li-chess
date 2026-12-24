@@ -1,7 +1,7 @@
 // Li Chess: patterns across a player's Chess.com / Lichess games, mistakes found by Stockfish on this device,
 // and puzzles made from those mistakes. Everything stays in this browser (IndexedDB + localStorage).
 import { Chess } from './vendor/chess.js';
-import { initReview } from './review.js';
+import { initReview, accBand, BANDS } from './review.js';
 import { initHunt } from './hunt.js';
 import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE } from './sync.js';
 import qrcode from './vendor/qrcode.js';
@@ -139,6 +139,9 @@ function normLichess(g, user) {
 // Only rapid and classical games are used: blitz, bullet and correspondence are left out before counting, so "last 10" is
 // ten games that were thought about. (Chess.com has no classical: its longer games are filed under rapid.)
 const SPEEDS = ['rapid', 'classical'];
+// Games over within 10 moves are left out too, whoever ended them and however: there is nothing to learn from them
+const SHORT = 20;   // half-moves: ten each
+const counts = (g) => SPEEDS.includes(g.speed) && g.moves.length > SHORT;
 // "Last 50" is a number of games; "m3" is the last three months, however many that is
 function wanted(choice) {
   const m = /^m(\d+)$/.exec(choice);
@@ -166,7 +169,7 @@ async function loadChessCom(user, { max, since }, progress) {
     for (const g of games) {
       if (!SPEEDS.includes(g.time_class) || g.end_time * 1000 < since) continue;
       const n = normChessCom(g, user);
-      if (n) out.push(n);
+      if (n && counts(n)) out.push(n);
       if (out.length >= max) break;
     }
   }
@@ -174,10 +177,10 @@ async function loadChessCom(user, { max, since }, progress) {
 }
 
 async function loadLichess(user, want, progress) {
-  const r = await playerGames(user, want, SPEEDS);
+  const r = await playerGames(user, want.since ? want : { max: want.max + Math.ceil(want.max / 4) + 5 }, SPEEDS);   // a few spare, to make up for the short ones
   const out = [], reader = r.body.getReader(), dec = new TextDecoder();
   let buf = '';
-  const take = (line) => { if (line.trim()) { const n = normLichess(JSON.parse(line), user); if (n) out.push(n); } };
+  const take = (line) => { if (line.trim()) { const n = normLichess(JSON.parse(line), user); if (n && counts(n) && out.length < want.max) out.push(n); } };
   for (;;) {   // the games stream in as one JSON object per line
     const { done, value } = await reader.read();
     if (done) break;
@@ -302,12 +305,14 @@ async function drawRecent(known) {
   if (!el || !review) return;
   const when = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()] + (Date.now() - t < 330 * 864e5 ? '' : ' ' + String(d.getFullYear()).slice(2)); };
   const count = (n, kind) => (n ? '<span class="rv-k k-' + kind + '">' + n + '</span>' : '<span class="note">0</span>');
-  el.innerHTML = '<table class="recent"><tr><th>Date</th><th>Played</th><th>Against</th><th>Result</th><th class="num">Accuracy</th><th class="num" title="Brilliant moves"><span class="rv-k k-brilliant" role="img" aria-label="Brilliant moves">!!</span></th><th class="num" title="Great moves"><span class="rv-k k-great" role="img" aria-label="Great moves">!</span></th><th class="num" title="Blunders"><span class="rv-k k-blunder" role="img" aria-label="Blunders">??</span></th></tr>' +
+  const tint = (a) => '<span class="ac ac-' + accBand(a) + '">' + a + '%</span>', mine = GAMES.map((g) => { const id = review.savedId(all, g), t = id && all.items[id].tot; return t ? t[g.color === 'white' ? 'w' : 'b'].acc : null; }).filter((a) => a != null);
+  const avg = mine.length ? Math.round(mine.reduce((a, b) => a + b, 0) / mine.length) : 0;
+  el.innerHTML = (mine.length > 1 ? '<p class="avg">Average accuracy ' + tint(avg) + ' over ' + many(mine.length) + ' reviewed</p>' : '') + '<table class="recent"><tr><th>Date</th><th>Played</th><th>Against</th><th>Result</th><th class="num">Accuracy</th><th class="num" title="Brilliant moves"><span class="rv-k k-brilliant" role="img" aria-label="Brilliant moves">!!</span></th><th class="num" title="Great moves"><span class="rv-k k-great" role="img" aria-label="Great moves">!</span></th><th class="num" title="Blunders"><span class="rv-k k-blunder" role="img" aria-label="Blunders">??</span></th></tr>' +
     GAMES.slice(0, 15).map((g, i) => {
       const id = review.savedId(all, g), t = id && all.items[id].tot && all.items[id].tot[g.color === 'white' ? 'w' : 'b'], link = (text) => '<button type="button" class="rg" data-game="' + i + '">' + text + '</button>';
       return '<tr><td>' + when(g.date) + '</td><td class="side"><img src="pieces/' + (g.color === 'white' ? 'w' : 'b') + 'K.svg" alt="" width="20" height="20">' + (g.color === 'white' ? 'White' : 'Black') + '</td><td>' + esc(short(g)) + '</td><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener" class="' + (g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : '') + '">' + { win: 'Won', loss: 'Lost', draw: 'Draw' }[g.result] + '</a></td>' +
-        (t ? '<td class="num">' + link(t.acc == null ? 'Open' : t.acc + '%') + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.great, 'great') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="4">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
-    }).join('') + '</table><p class="note"><b>!!</b> brilliant moves, <b>!</b> great moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
+        (t ? '<td class="num">' + link(t.acc == null ? 'Open' : tint(t.acc)) + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.great, 'great') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="4">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
+    }).join('') + '</table>' + (mine.length ? '<p class="bands">' + BANDS.map(([, c, text]) => '<span class="ac ac-' + c + '">' + text + '</span>').join('') + '</p>' : '') + '<p class="note"><b>!!</b> brilliant moves, <b>!</b> great moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
 }
 $('tab-report').addEventListener('click', (e) => {
   const b = e.target.closest('[data-game]'), g = b && GAMES[+b.getAttribute('data-game')];
@@ -715,7 +720,7 @@ async function loadGames() {
       fresh += list.length;
     } catch (e) {
       // one account failing must not lose what it gave last time
-      if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && SPEEDS.includes(g.speed) && g.date >= want.since));
+      if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && counts(g) && g.date >= want.since));
       if (e instanceof NeedsSignIn) { $('liSign').hidden = false; account(); }
       // a network or security block (no answer at all) shows up as a TypeError from fetch
       const why = e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message;
@@ -723,7 +728,7 @@ async function loadGames() {
     }
   }
   $('load').disabled = false;
-  if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games found' + want.words + '.'); return; }
+  if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games of more than 10 moves found' + want.words + '.'); return; }
   const ids = new Set();   // a game between two of the player's own accounts comes twice: keep one
   GAMES = got.sort((a, b) => b.date - a.date).filter((g) => !ids.has(g.id) && ids.add(g.id)).slice(0, want.max);   // the latest across all accounts
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear what is saved here when space runs low
@@ -883,7 +888,7 @@ sync = initSync({
     const all = merge(await idb.get('games', id), x);
     quiet = true; const saved = idb.set('games', all, id); quiet = false; await saved;
     if (id !== WHO || !all) return;
-    GAMES = all.games.filter((g) => SPEEDS.includes(g.speed));
+    GAMES = all.games.filter(counts);
     if (GAMES.length) showSetup(false, summary(all.at));
     redraw();
   },
@@ -945,7 +950,7 @@ if ($('tab-' + store.get('tab', 'report'))) openTab(store.get('tab', 'report'));
   const u = store.get('user', null);
   if (u) { $('cc').value = u.cc || ''; $('li').value = u.li || ''; $('max').value = String(u.max || 300); }
   const saved = await idb.get('games');
-  if (saved && saved.games) GAMES = saved.games.filter((g) => SPEEDS.includes(g.speed));   // games loaded before this rule may include blitz
+  if (saved && saved.games) GAMES = saved.games.filter(counts);   // games loaded before these rules may include blitz and short ones
   if (GAMES.length) {
     $('loadStatus').textContent = many(GAMES.length) + ', loaded ' + day(saved.at) + '. Tap Load my games for the latest.';
     showSetup(false, summary(saved.at));
