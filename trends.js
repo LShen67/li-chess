@@ -3,14 +3,14 @@ const DAY = 864e5, MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'
 const monday = (t) => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; };
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-// games: [{ date, acc, blunder }], in tens counted back from the latest, so every point rests on as many games as the next
-// (in fives while there are fewer than twenty). Games left over at the old end are left out. The latest twelve points.
+// games: [{ date, acc, blunder }], in tens counted back from the latest (in fives while there are only ten or fewer). The
+// first few games, too few to make a ten, are a point of their own, drawn hollow. The latest twelve points.
 export function periods(games) {
-  const s = games.slice().sort((a, b) => b.date - a.date), size = s.length < 20 ? 5 : 10, list = [];
+  const s = games.slice().sort((a, b) => b.date - a.date), size = s.length > 10 ? 10 : 5, list = [], many = (n) => n + ' game' + (n === 1 ? '' : 's');
   const day = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()]; };
-  for (let k = 0; (k + 1) * size <= s.length && k < 12; k++) {
-    const all = s.slice(k * size, (k + 1) * size), from = day(all[size - 1].date), to = day(all[0].date);
-    list.unshift({ name: k ? k * size + ' ago' : 'Latest', full: k ? 'Games ' + (k * size + 1) + ' to ' + (k + 1) * size + ' back' : 'Latest ' + size + ' games', dates: from === to ? to : from + ' to ' + to, acc: mean(all.map((g) => g.acc)), blunder: mean(all.map((g) => g.blunder)) });
+  for (let k = 0; k * size < s.length && k < 12; k++) {
+    const all = s.slice(k * size, (k + 1) * size), n = all.length, few = n < size, from = day(all[n - 1].date), to = day(all[0].date);
+    list.unshift({ n, few, name: !k ? 'Latest' : few ? 'First ' + n : k * size + ' ago', full: !k ? 'Latest ' + many(n) : few ? 'First ' + many(n) : 'Games ' + (k * size + 1) + ' to ' + (k + 1) * size + ' back', dates: from === to ? to : from + ' to ' + to, acc: mean(all.map((g) => g.acc)), blunder: mean(all.map((g) => g.blunder)) });
   }
   return { size, list };
 }
@@ -31,14 +31,14 @@ export function trendCard(games) {
   const grid = (vals, y, unit) => vals.map((v) => '<line class="gr" x1="' + L + '" x2="' + (W - R + 8) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 5) + '" y="' + (y(v) + 3.5) + '" text-anchor="end">' + v + unit + '</text>').join('');
   const top = Math.max(1, Math.ceil(Math.max(...list.map((p) => p.blunder)))), yb = (v) => 10 + 56 * (1 - v / top), w = Math.min(20, step * 0.6);
   const hit = (h) => list.map((p, i) => '<rect class="hit" data-i="' + i + '" x="' + (x(i) - Math.max(step, 24) / 2).toFixed(1) + '" y="0" width="' + Math.max(step, 24).toFixed(1) + '" height="' + h + '"/>').join('');
-  const bar = (p, i) => { const y = yb(p.blunder), h = yb(0) - y, r = Math.min(4, h); return h < 0.5 ? '' : '<path class="br" d="M' + (x(i) - w / 2).toFixed(1) + ' ' + yb(0) + 'v' + -(h - r).toFixed(1) + 'q0 ' + -r + ' ' + r + ' ' + -r + 'h' + (w - 2 * r).toFixed(1) + 'q' + r + ' 0 ' + r + ' ' + r + 'v' + (h - r).toFixed(1) + 'z"/>'; };
+  const bar = (p, i) => { const y = yb(p.blunder), h = yb(0) - y, r = Math.min(4, h); return h < 0.5 ? '' : '<path class="br' + (p.few ? ' few' : '') + '" d="M' + (x(i) - w / 2).toFixed(1) + ' ' + yb(0) + 'v' + -(h - r).toFixed(1) + 'q0 ' + -r + ' ' + r + ' ' + -r + 'h' + (w - 2 * r).toFixed(1) + 'q' + r + ' 0 ' + r + ' ' + r + 'v' + (h - r).toFixed(1) + 'z"/>'; };
   const tip = (p) => p.full + ' (' + p.dates + '): ' + Math.round(p.acc) + '% accuracy, ' + p.blunder.toFixed(1) + ' blunders a game', words = trendWords(games);
   return '<h2>Getting better?</h2><div class="card trend" data-tips="' + list.map(tip).join('|') + '">' + (words ? '<p class="tr-say">' + words + '</p>' : '') +
     '<div class="tr-two"><figure><figcaption>Accuracy, every ' + size + ' games</figcaption><svg viewBox="0 0 ' + W + ' 118" role="img" aria-label="Average accuracy, every ' + size + ' games">' + grid([lo, Math.round((lo + 100) / 2), 100], ya, '%') +
-    '<path class="tl" d="' + list.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + ya(p.acc).toFixed(1)).join('') + '"/>' + list.map((p, i) => '<circle class="td" cx="' + x(i).toFixed(1) + '" cy="' + ya(p.acc).toFixed(1) + '" r="4"/>').join('') +
+    '<path class="tl" d="' + list.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + ya(p.acc).toFixed(1)).join('') + '"/>' + list.map((p, i) => '<circle class="td' + (p.few ? ' few' : '') + '" cx="' + x(i).toFixed(1) + '" cy="' + ya(p.acc).toFixed(1) + '" r="4"/>').join('') +
     '<text class="v" x="' + (x(n - 1) + 8) + '" y="' + (ya(last.acc) + 4).toFixed(1) + '">' + Math.round(last.acc) + '%</text>' + names(114) + hit(118) + '</svg></figure>' +
     '<figure><figcaption>Blunders a game, every ' + size + ' games</figcaption><svg viewBox="0 0 ' + W + ' 86" role="img" aria-label="Blunders a game, every ' + size + ' games">' + grid([0, top], yb, '') + list.map(bar).join('') +
-    '<text class="v" x="' + (x(n - 1) + w / 2 + 4) + '" y="' + (yb(last.blunder) + 4).toFixed(1) + '">' + last.blunder.toFixed(1) + '</text>' + names(82) + hit(86) + '</svg></figure></div><p class="note tr-tip" aria-live="polite">Tap a point to see its numbers. Reviewed games only.</p>' +
+    '<text class="v" x="' + (x(n - 1) + w / 2 + 4) + '" y="' + (yb(last.blunder) + 4).toFixed(1) + '">' + last.blunder.toFixed(1) + '</text>' + names(82) + hit(86) + '</svg></figure></div><p class="note tr-tip" aria-live="polite">Tap a point to see its numbers. Reviewed games only.' + (list[0].few ? ' The hollow one is your first ' + list[0].n + ', so it says less than the others.' : '') + '</p>' +
     '<details><summary>Show as a table</summary><table><tr><th>Games</th><th class="num">Accuracy</th><th class="num">Blunders a game</th></tr>' + list.slice().reverse().map((p) => '<tr><td>' + p.full + '<br><span class="note">' + p.dates + '</span></td><td class="num">' + Math.round(p.acc) + '%</td><td class="num">' + p.blunder.toFixed(1) + '</td></tr>').join('') + '</table></details></div>';
 }
 
