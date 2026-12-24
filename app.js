@@ -637,6 +637,20 @@ async function judge(m, color, fenAfter) {
   const end = endEval(fenAfter), r = end || await checker.evaluate(fenAfter, DEPTH), w = winPct(r.mate != null ? { mate: r.mate } : { cp: r.cp }, color === 'white' ? 'w' : 'b');
   return { w, ok: w >= Math.min(m.before, 99) - 5 || (m.mateMissed && w === 100) };
 }
+// What comes after a good move: the other side's best answer, and then the best move for this player again. Null if the
+// game is over by then, or only one move is possible, so there is nothing to find.
+async function follow(color, fen) {
+  checker = checker || new Engine();
+  if (endEval(fen)) return null;
+  const me = color === 'white' ? 'w' : 'b', c = new Chess(fen), r = await checker.evaluate(fen, DEPTH + 4);
+  if (!r.best) return null;
+  const m = c.move({ from: r.best.slice(0, 2), to: r.best.slice(2, 4), promotion: r.best[4] }), at = c.fen();
+  if (endEval(at) || c.moves().length < 2) return null;
+  const n = await checker.evaluate(at, DEPTH + 4);
+  if (!n.best) return null;
+  const w = winPct(n.mate != null ? { mate: n.mate } : { cp: n.cp }, me);
+  return { fen: at, reply: { from: m.from, to: m.to, san: m.san }, best: n.best, before: Math.round(w), mateMissed: n.mate != null && w === 100 };
+}
 async function tapSquare(sq) {
   const s = pState;
   if (s.done) return;
@@ -682,7 +696,7 @@ let review = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: drawRecent }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null;
 try {
-  hunt = initHunt({ $, esc, store, boardHtml, judge, before: moveBefore, caught: MONSTERS, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
+  hunt = initHunt({ $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }

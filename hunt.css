@@ -4,7 +4,7 @@
 .hunting .wrap > :not(#tab-hunt) { display: none; }
 .hunting .wrap { max-width: 760px; padding-bottom: 150px; min-height: 100vh; }
 .hunting::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(circle at 87% calc(100% - 168px), #FFF4C7 0 24px, rgba(255, 244, 199, .2) 25px 40px, transparent 41px), radial-gradient(rgba(255, 255, 255, .38) 1px, transparent 1.5px) 0 0 / 113px 97px, radial-gradient(rgba(255, 255, 255, .22) .9px, transparent 1.3px) 47px 33px / 79px 91px; }
+  background: radial-gradient(circle at 87% calc(100% - 168px), var(--moon, #FFF4C7) 0 24px, var(--glow, rgba(255, 244, 199, .2)) 25px 40px, transparent 41px), radial-gradient(rgba(255, 255, 255, .38) 1px, transparent 1.5px) 0 0 / 113px 97px, radial-gradient(rgba(255, 255, 255, .22) .9px, transparent 1.3px) 47px 33px / 79px 91px; }
 .hunting::after { content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 130px; z-index: -1; pointer-events: none;
   background: radial-gradient(60% 100% at 18% 100%, #07313A 0 99%, transparent), radial-gradient(70% 82% at 85% 100%, #0A424B 0 99%, transparent), radial-gradient(90% 60% at 50% 100%, #0E535B 0 99%, transparent); }
 #huntOut { font-family: "Fredoka", ui-rounded, system-ui, sans-serif; font-weight: 600; }
@@ -36,6 +36,9 @@
 .h-foe .mon { width: 108px; } .h-foe .mon.small { width: 88px; margin: 0 auto; } .h-foe .shake .mon { animation: shake .45s; } .h-foe .enter .mon { animation: enter .5s ease-out; }
 .h-bubble { position: relative; padding: 11px 14px; border-radius: 20px; background: #fff; color: #0B2E36; font-size: 18px; line-height: 1.25; } .h-bubble::before { content: ""; position: absolute; left: -12px; top: 50%; margin-top: -10px; border: 10px solid transparent; border-left: 0; border-right: 14px solid #fff; }
 .h-bubble em { display: block; font-style: normal; font-size: 14px; color: #0A7C82; } .h-bubble.no { background: #FFE3DC; } .h-bubble.no::before { border-right-color: #FFE3DC; } .h-bubble.ok { background: #DDF8DE; } .h-bubble.ok::before { border-right-color: #DDF8DE; }
+/* no moon behind the words under the board */
+.hunting:has(.h-fight) { --moon: transparent; --glow: transparent; }
+.h-steps { display: flex; justify-content: center; gap: 34px; position: relative; margin: 0 auto 10px; width: max-content; } .h-steps::before { content: ""; position: absolute; left: 15px; right: 15px; top: 13px; height: 5px; border-radius: 3px; background: #13747D; } .h-steps i { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #13747D; color: #fff; font-style: normal; font-size: 17px; } .h-steps .now { background: #FFD24A; color: #4A3000; box-shadow: 0 0 0 4px rgba(255, 210, 74, .3); } .h-steps .did { background: #7BE07F; color: #17351F; }
 .hunting .board { border: 7px solid #0F9AA0; border-radius: 16px; box-shadow: 0 5px 0 rgba(0, 0, 0, .3); } .hunting .sq.last { background-image: linear-gradient(rgba(255, 224, 102, .75), rgba(255, 224, 102, .75)); } .hunting .sq.hint { background-image: linear-gradient(rgba(255, 138, 61, .85), rgba(255, 138, 61, .85)); } .hunting .sq.sel { box-shadow: inset 0 0 0 4px #FF8A3D; } .hunting .sq.dot::after { width: 32%; height: 32%; background: #FF8A3D; box-shadow: 0 0 0 2px #fff; } .hunting .sq.cap::after { border-color: #FF8A3D; }
 .h-help { text-align: center; margin: 12px 0 0; font-size: 16px; color: #C8F4EF; } .h-help b { color: #FFE27A; }
 .stars { font-size: 20px; letter-spacing: 2px; color: #FFC21A; } .stars u { text-decoration: none; } .stars i { font-style: normal; color: rgba(255, 255, 255, .28); }

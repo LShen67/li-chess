@@ -60,7 +60,7 @@ export function initHunt(api) {
     else if (!checked) h += mid('hello', 'cheeky', 'Shhh! Monsters are hiding in your games. Let\'s find them!', more('Start looking!'));
     else if (!show.length) h += mid('hello', 'happy', (total() ? 'Wow! You caught them all!' : 'No monsters here. Well played!') + ' Play more games and new ones will move in.', '<div class="h-row">' + (unchecked ? more() : '') + albumButton() + '</div>');
     else {
-      h += '<h2 class="h-title">Which cave do you dare to open?</h2><div class="h-caves">' + show.map((x) => '<button type="button" class="h-cave" data-pick="' + esc(x.id) + '"><span class="h-hole">' + drawMonster(x.id, x.size, '') + '</span><span class="h-sign">' + nameOf(x.id) + '<small>' + (x.size === 'legend' ? '👑 Legendary!' : 'v ' + esc(x.opp)) + '</small></span></button>').join('') + '</div>' +
+      h += '<h2 class="h-title">Which cave do you dare to open?</h2><div class="h-caves">' + show.map((x) => '<button type="button" class="h-cave" data-pick="' + esc(x.id) + '"><span class="h-hole">' + drawMonster(x.id, x.size, '') + '</span><span class="h-sign">' + nameOf(x.id) + '<small>' + (x.size === 'legend' ? '👑 ' : '') + moves(need(x)) + '</small></span></button>').join('') + '</div>' +
         '<div class="h-row">' + (free.length > 3 ? '<button class="h-btn sun" type="button" data-hunt="swap">Other caves</button>' : unchecked ? more() : '') + albumButton() + '</div><p class="h-count">' + free.length + ' monster' + (free.length === 1 ? ' is' : 's are') + ' still hiding…</p>' + (free.length > 3 && unchecked && free.length < 10 ? '<div class="h-row">' + more() + '</div>' : '');
     }
     out.innerHTML = h;
@@ -71,11 +71,16 @@ export function initHunt(api) {
   }
 
   /* ----- the hunt itself ----- */
+  const need = (x) => ({ small: 1, legend: 3 }[x.size] || 2), moves = (n) => n + ' move' + (n === 1 ? '' : 's');   // the bigger the monster, the more good moves it takes
   function begin(id) {
     const x = caught[id] ? { id, ...caught[id] } : all().find((y) => y.id === id);
     if (!x) return;
     fight = { x, again: !!caught[id], fen: x.fen, sel: null, targets: null, last: null, hint: null, hints: 0, misses: 0, done: false, wait: false, mood: '', say: rhyme(x.id, x.san), cls: '', fresh: true, party: false };
     const f = fight, p = x.prev || api.before(x.id);
+    // The first move is the one missed in the game; for the bigger monsters the engine's best answer follows, and then the next
+    f.goal = { fen: x.fen, best: x.best, played: x.played, before: x.before, mateMissed: x.mateMissed }; f.step = 1; f.most = 0; f.need = need(x);
+    const c = new Chess(x.fen);
+    if (f.need > 1) try { c.move({ from: x.best.slice(0, 2), to: x.best.slice(2, 4), promotion: x.best[4] }); f.ready = { fen: c.fen(), next: api.follow(x.color, c.fen()).catch(() => null) }; } catch (e) { /* worked out when it is needed */ }
     if (p) { x.prev = p; f.from = [p.from, p.to]; f.fen = p.fen; f.wait = true; }
     page = 'fight';
     draw();
@@ -86,9 +91,9 @@ export function initHunt(api) {
   function drawFight() {
     const f = fight, x = f.x, left = 3 - f.hints;
     out.innerHTML = '<div class="h-fight"><div class="h-foe"><div class="' + (f.fresh ? 'enter' : f.mood === 'cheeky' ? 'shake' : '') + '">' + drawMonster(x.id, x.size, f.mood) + '</div><div class="h-bubble ' + f.cls + '" aria-live="polite"><em>' + nameOf(x.id) + '</em><span id="huntSay">' + esc(f.say) + '</span></div></div>' +
-      '<div class="board" id="huntBoard"></div>' +
+      (f.need > 1 ? '<div class="h-steps" role="img" aria-label="Move ' + f.step + ' of ' + f.need + '">' + Array.from({ length: f.need }, (_, k) => { const did = f.done || k + 1 < f.step || (f.got && k + 1 === f.step); return '<i class="' + (did ? 'did' : k + 1 === f.step ? 'now' : '') + '">' + (did ? '✓' : k + 1) + '</i>'; }).join('') + '</div>' : '') + '<div class="board" id="huntBoard"></div>' +
       '<div class="h-row"><button class="h-btn sun" type="button" data-hunt="hint"' + (left < 1 || f.done ? ' disabled' : '') + '>🔦 ' + (left > 1 ? 'Clue' : left === 1 ? 'Show me' : 'Play it!') + '</button><button class="h-btn sky" type="button" data-hunt="cave">Run away</button></div>' +
-      '<p class="h-help">' + (x.prev ? esc(x.opp) + ' just played <b>' + esc(x.prev.san) + '</b> (marked on the board).<br>' : '') + '<b>Find a better move to catch it!</b><br>You are ' + x.color + '. Your game v ' + esc(x.opp) + '.</p>' + (f.party ? party() : '') + '</div>';
+      '<p class="h-help">' + (f.step > 1 ? 'The monster just played <b>' + esc(f.goal.reply.san) + '</b> (marked on the board).<br>' : x.prev ? esc(x.opp) + ' just played <b>' + esc(x.prev.san) + '</b> (marked on the board).<br>' : '') + '<b>' + (f.need === 1 ? 'Find a better move to catch it!' : f.step === 1 ? 'Find a better move!' : f.step < f.need ? 'Now find your next move!' : 'One more good move to catch it!') + '</b><br>You are ' + x.color + '. Your game v ' + esc(x.opp) + '.</p>' + (f.party ? party() : '') + '</div>';
     board();
   }
   function party() {
@@ -100,10 +105,10 @@ export function initHunt(api) {
   function board() { const f = fight; $('huntBoard').innerHTML = boardHtml(f.fen, f.x.color === 'black', f.sel, f.targets, f.last, f.hint); }
   function speak(text, cls, mood) { fight.say = text; fight.cls = cls || ''; fight.mood = mood || ''; drawFight(); }
   function clue() {
-    const f = fight, b = f.x.best, c = new Chess(f.x.fen), p = c.get(b.slice(0, 2));
+    const f = fight, g = f.goal, b = g.best, c = new Chess(g.fen), p = c.get(b.slice(0, 2));
     if (f.wait) return;
-    f.hints++; f.fen = f.x.fen; f.last = f.from || null; f.sel = null; f.targets = null;
-    if (f.hints === 1) { f.hint = null; speak('Clue: use your ' + (PIECE[p.type] || 'king') + (f.x.mateMissed ? '. There is a checkmate coming!' : '.'), '', ''); }
+    f.hints++; f.most = Math.max(f.most, f.hints); f.fen = g.fen; f.last = f.from || null; f.sel = null; f.targets = null;
+    if (f.hints === 1) { f.hint = null; speak('Clue: use your ' + (PIECE[p.type] || 'king') + (g.mateMissed ? '. There is a checkmate coming!' : '.'), '', ''); }
     else if (f.hints === 2) { f.hint = [b.slice(0, 2)]; speak('Clue: it\'s this one! Where should it go?', '', ''); }
     else { f.hint = [b.slice(0, 2), b.slice(2, 4)]; speak('It goes here. Now you play it!', '', ''); }
   }
@@ -111,7 +116,7 @@ export function initHunt(api) {
   function why(done, fenAfter) {
     const c = new Chess(fenAfter);
     if (c.isCheckmate()) return 'Checkmate!';
-    if (fight.x.mateMissed) return 'That leads to checkmate!';
+    if (fight.goal.mateMissed) return 'That leads to checkmate!';
     if (done.captured && done.captured !== 'p') return 'You take the ' + PIECE[done.captured] + '!';
     if (c.inCheck()) return 'Check! That keeps them busy.';
     return ['That\'s a strong move!', 'Well spotted!', 'Much better!'][fight.x.id.length % 3];
@@ -121,31 +126,49 @@ export function initHunt(api) {
     if (f.done || f.wait) return;
     const c = new Chess(f.fen);
     if (f.sel && f.targets && f.targets[sq]) {
-      const mv = f.targets[sq], x = f.x, promo = mv.promotion ? (x.best.slice(0, 4) === mv.from + mv.to && x.best[4] ? x.best[4] : 'q') : undefined;
+      const mv = f.targets[sq], x = f.x, g = f.goal, promo = mv.promotion ? (g.best.slice(0, 4) === mv.from + mv.to && g.best[4] ? g.best[4] : 'q') : undefined;
       const done = c.move({ from: mv.from, to: mv.to, promotion: promo }), uci = done.from + done.to + (done.promotion || ''), after = c.fen();
       f.fen = after; f.sel = null; f.targets = null; f.last = [done.from, done.to]; f.hint = null; f.wait = true;
       board();
-      let good = uci === x.best;
-      if (!good && uci !== x.played) {
+      let good = uci === g.best;
+      if (!good && uci !== g.played) {
         $('huntSay').textContent = 'Hmm, let me think…';
-        try { good = (await api.judge(x, x.color, after)).ok; } catch (e) { good = false; }
+        try { good = (await api.judge(g, x.color, after)).ok; } catch (e) { good = false; }
         if (fight !== f || page !== 'fight') return;   // left meanwhile
       }
-      if (good) return win(done, after);
+      if (good) return f.step < f.need ? answer(done, after) : win(done, after);
       f.misses++;
       play('miss');
-      speak(uci === x.played ? 'Ha! That\'s what you played last time. Try something new!' : ['Nope, not that one! Try again.', 'Hee hee, missed me! Have another go.', 'Close! But I\'m still here.'][f.misses % 3], 'no', 'cheeky');
-      timer = setTimeout(() => { if (fight === f && page === 'fight' && !f.done) { f.fen = x.fen; f.last = f.from || null; f.wait = false; f.mood = ''; drawFight(); } }, 1500);
+      speak(uci === g.played ? 'Ha! That\'s what you played last time. Try something new!' : ['Nope, not that one! Try again.', 'Hee hee, missed me! Have another go.', 'Close! But I\'m still here.'][f.misses % 3], 'no', 'cheeky');
+      timer = setTimeout(() => { if (fight === f && page === 'fight' && !f.done) { f.fen = g.fen; f.last = f.from || null; f.wait = false; f.mood = ''; drawFight(); } }, 1500);
       return;
     }
     const p = c.get(sq);
     if (p && p.color === c.turn()) { f.sel = sq; f.targets = {}; for (const m of c.moves({ square: sq, verbose: true })) f.targets[m.to] = m; } else { f.sel = null; f.targets = null; }
     board();
   }
+  async function answer(done, after) {   // a good move, but not the last one needed: the monster plays back
+    const f = fight, x = f.x, here = () => fight === f && page === 'fight', said = why(done, after);
+    f.wait = true;
+    const wait = new Promise((ok) => { timer = setTimeout(ok, 1600); }), coming = f.ready && f.ready.fen === after ? f.ready.next : api.follow(x.color, after).catch(() => null);
+    if (new Chess(after).isGameOver()) return win(done, after);
+    f.got = true;
+    speak('Ouch! ' + said + ' But I\'m not caught yet… my turn!', 'ok', 'ouch');
+    play('move');
+    const next = await coming;
+    if (!here()) return;
+    if (!next) return win(done, after);   // nothing left to find: the one move was enough
+    await wait;
+    if (!here()) return;
+    f.goal = { ...next, played: null }; f.step++; f.got = false; f.hints = 0; f.hint = null; f.sel = null; f.targets = null;
+    f.from = [next.reply.from, next.reply.to]; f.fen = next.fen; f.last = f.from; f.wait = false;
+    speak(['Ha! I play ', 'Take that! ', 'Grrr! I play '][(x.id.length + f.step) % 3] + next.reply.san + '. What will you do now?', '', '');
+    play('move');
+  }
   function win(done, after) {
     const f = fight, x = f.x, before = rank().name, had = caught[x.id];
     f.done = true; f.wait = false;
-    f.stars = f.hints >= 2 ? 1 : f.hints === 1 || f.misses > 1 ? 2 : 3;
+    f.stars = f.most >= 2 ? 1 : f.most === 1 || f.misses > f.need ? 2 : 3;
     const { id, again, ...keep } = x;
     caught[id] = { ...keep, stars: Math.max(f.stars, had ? had.stars : 0), at: had ? had.at : Date.now() };
     store.set('monsters', caught);
@@ -153,6 +176,7 @@ export function initHunt(api) {
     const now = rank().name;
     f.why = why(done, after); f.up = now !== before ? now : '';
     speak(f.why, 'ok', 'ouch');
+    clearTimeout(timer);
     timer = setTimeout(() => {   // let him see his move on the board first
       if (fight !== f || page !== 'fight') return;
       f.party = true;
