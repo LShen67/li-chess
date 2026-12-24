@@ -686,11 +686,13 @@ function renderMistakes() {
     h += '<div class="card"><h3>When you blunder</h3><table>' + phases.map(([p, n]) => '<tr><td>' + p[0].toUpperCase() + p.slice(1) + '</td><td class="num">' + n + '</td><td class="num"><div class="bar"><i style="width:' + Math.round(100 * n / blunders.length) + '%"></i></div></td></tr>').join('') +
       '</table><p class="note">' + (tops.length === 1 ? 'Most blunders come in the <b>' + tops[0] + '</b> (' + pct(most / blunders.length) + ').' : 'Blunders come equally in the <b>' + tops.join('</b> and <b>') + '</b>.') + '</p></div>';
   }
-  const gameList = (rows, why) => rows.slice(0, 8).map(({ g, a }) => '<tr><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener">' + day(g.date) + ' vs ' + esc(g.opp) + '</a><br><span class="note">' + esc(g.openingFull) + ' · ' + g.result + '</span></td><td class="num">' + why(a) + '</td></tr>').join('');
-  if (thrown.length) h += '<div class="card"><h3>Winning positions not won</h3><table>' + gameList(thrown, (a) => { const m = a.mistakes.filter((x) => x.before >= 80).sort((x, y) => (y.before - y.after) - (x.before - x.after))[0]; return m ? 'move ' + (Math.floor(m.ply / 2) + 1) + ' ' + esc(m.san) : ''; }) + '</table></div>';
-  if (missed.length) h += '<div class="card"><h3>Missed mates</h3><table>' + gameList(missed, (a) => { const m = a.mistakes.find((x) => x.mateMissed); return 'move ' + (Math.floor(m.ply / 2) + 1) + ' (played ' + esc(m.san) + ')'; }) + '</table></div>';
+  const worst = (a) => a.mistakes.filter((x) => x.before >= 80).sort((x, y) => (y.before - y.after) - (x.before - x.after))[0], mate = (a) => a.mistakes.find((x) => x.mateMissed);
+  const gameList = (rows, which, why) => rows.slice(0, 8).map(({ g, a }) => '<tr><td><button type="button" class="linky" data-see="' + esc(g.id) + '" data-ply="' + ((which(a) || {}).ply || 0) + '">' + day(g.date) + ' vs ' + esc(g.opp) + '</button><br><span class="note">' + esc(g.openingFull) + ' · ' + g.result + '</span></td><td class="num">' + why(which(a)) + '</td></tr>').join('');
+  if (thrown.length) h += '<div class="card"><h3>Winning positions not won</h3><table>' + gameList(thrown, worst, (m) => { return m ? 'move ' + (Math.floor(m.ply / 2) + 1) + ' ' + esc(m.san) : ''; }) + '</table></div>';
+  if (missed.length) h += '<div class="card"><h3>Missed mates</h3><table>' + gameList(missed, mate, (m) => { return 'move ' + (Math.floor(m.ply / 2) + 1) + ' (played ' + esc(m.san) + ')'; }) + '</table></div>';
   const open = !!out.querySelector('.more[open]');
   out.innerHTML = '<details class="more"' + (open ? ' open' : '') + '><summary>More about your mistakes</summary>' + h + '</div></details>';
+  out.onclick = (e) => { const b = e.target.closest('[data-see]'), g = b && GAMES.find((x) => x.id === b.getAttribute('data-see')); if (g) seeGame(g, +b.getAttribute('data-ply')); };
 }
 // A light check of the latest so many games nobody has looked at yet, so the hunt has monsters without waiting for reviews
 async function analyseRecent(next) {
@@ -788,7 +790,7 @@ function renderPuzzles() {
     '</div>' +
     '<p style="margin:10px 0 4px"><span class="tag" style="margin:0">' + p.cat + '</span> ' + (SOLVED[p.id] ? '<span class="tag">solved</span>' : '') + '</p>' +
     '<p id="pAsk">' + (p.gave ? 'You played <b>' + esc(p.m.san) + '</b> (marked on the board). Now be the other player. <b>' + askOf(p.gave, 'they') + '</b>' : better(p, prev)) + '</p>' +
-    '<p class="note">From your game vs ' + esc(p.g.opp) + ', ' + day(p.g.date) + ' (' + (SPEED[p.g.speed] || '') + ', move ' + (Math.floor(p.m.ply / 2) + 1) + '). You played <b>' + esc(p.m.san) + '</b>, which took your winning chances from ' + p.m.before + '% to ' + p.m.after + '%. <a href="' + esc(p.g.url) + '" target="_blank" rel="noopener">See the game</a></p>' +
+    '<p class="note">From your game vs ' + esc(p.g.opp) + ', ' + day(p.g.date) + ' (' + (SPEED[p.g.speed] || '') + ', move ' + (Math.floor(p.m.ply / 2) + 1) + '). You played <b>' + esc(p.m.san) + '</b>, which took your winning chances from ' + p.m.before + '% to ' + p.m.after + '%. <button type="button" class="linky" id="pGame">See it in the game</button></p>' +
     '<div class="verdict" id="verdict" aria-live="polite"></div>' +
     '<div class="row"><button class="btn ghost" type="button" id="pPrev">Previous</button><button class="btn ghost" type="button" id="pShow">Show answer</button><button class="btn" type="button" id="pNext">Next</button></div>' +
     '<p class="note">Solved ' + solved + ' of ' + kind.length + '. Tap a piece, then where it should go.</p></div></div><details class="more"><summary>Choose by game (' + list.length + ')</summary>' + list.map(row).join('') + '</details>';
@@ -799,6 +801,7 @@ function renderPuzzles() {
   for (const b of out.querySelectorAll('[data-chip]')) b.onclick = () => { pFilter = b.getAttribute('data-chip'); pIndex = 0; renderPuzzles(); };
   for (const b of out.querySelectorAll('[data-pgave]')) b.onclick = () => { pGave = b.getAttribute('data-pgave') === '1'; pFilter = 'all'; pIndex = 0; renderPuzzles(); };
   for (const b of out.querySelectorAll('[data-focus]')) b.onclick = () => openPuzzle(b.getAttribute('data-focus'));
+  $('pGame').onclick = () => seeGame(p.g, p.m.ply + (pState.goal.danger ? 1 : 0));   // the position on the board now
   $('pPrev').onclick = () => { pIndex = (pIndex - 1 + list.length) % list.length; renderPuzzles(); };
   $('pNext').onclick = () => { pIndex = (pIndex + 1) % list.length; renderPuzzles(); };
   $('pShow').onclick = () => {
@@ -1041,7 +1044,18 @@ function autoCheck() {   // on opening the app, or coming back to it, at most ev
   if (!u.cc && !signedIn()) return;   // Lichess needs a sign-in on this device; another one may bring the games by sync
   checkNew(true);
 }
+// From Practise to that very position in the game's review, and back again
+let cameFrom = 0;
+function seeGame(g, at) {
+  cameFrom = window.scrollY;
+  openTab('review');
+  $('rvBack').hidden = false;
+  window.scrollTo(0, 0);
+  review.openGame(g, at).then(() => { if (!$('rvBack').hidden) $('rvBack').scrollIntoView(); });   // straight to the board
+}
+$('rvBack').onclick = () => { openTab('practise'); window.scrollTo(0, cameFrom); };
 function openTab(name) {
+  $('rvBack').hidden = true;
   for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x.getAttribute('data-tab') === name);
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === 'tab-' + name);
   document.body.classList.toggle('hunting', name === 'hunt');   // the hunt keeps the screen simple

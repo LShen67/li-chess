@@ -387,9 +387,10 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     for (const id of all.order) { const it = all.items[id]; if (it.meta.gid) ids[it.meta.gid] = ids[it.meta.gid] || id; const k = it.moves.join(' '); lines[k] = lines[k] || id; }
     return (g) => ids[g.id] || lines[g.moves.join(' ')];
   }
-  async function openGame(g) {   // its saved review, or a new one
+  async function openGame(g, at) {   // its saved review, or a new one; at: the position to show, counted in half-moves
     const all = (await idb.get('reviews')) || { order: [], items: {} }, id = finder(all)(g);
-    if (id) open(id); else fromGame(g);
+    if (id) await open(id); else await fromGame(g);
+    if (at != null && R && R.played.map((m) => m.san).join(' ') === g.moves.join(' ')) go(at);   // not if another game is still on the page
   }
   async function open(id) {
     const all = (await idb.get('reviews')) || { items: {} }, it = all.items[id];
@@ -431,7 +432,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const depth = +$('rvDepth').value;
     if (!(await engineReady())) return;
     const all = (await idb.get('reviews')) || { items: {} };
-    if (good(all.items[idOf(r)], depth)) { open(idOf(r)); return; }
+    if (good(all.items[idOf(r)], depth)) { await open(idOf(r)); return; }
     show(r);
     analyse(depth);
   }
