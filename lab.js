@@ -18,20 +18,21 @@ const LEVELS = [[16, 'Deep'], [20, 'Deepest'], [24, 'Maximum']], CHUNK = 6, MOST
 
 export function initLab(api) {
   const { $, esc, store, idb, Engine, kit } = api, out = $('labOut');
-  let run = null, plan = null, loading = null, note = '', timed = false;
+  let run = null, plan = null, loading = null, note = '', timed = false, trouble = '';
+  const KIND = 'full';   // a computer has the room for the full-strength engine, so it is the only one used here
   const get = (k, d) => (store.get('lab', null) || {})[k] ?? d, put = (k, v) => store.set('lab', { ...(store.get('lab', null) || {}), [k]: v });
   const depth = () => +get('depth', 20), hard = () => get('hard', 'all'), wants = (id) => !(get('skip', []) || []).includes(id || '-');
 
   // What there is to do: games with no review as strong as the one wanted; those with none at all first, then the newest
   async function look() {
-    const kind = (await haveFull()) ? 'full' : 'lite', aim = strength({ depth: depth(), eng: kind }), people = [];
+    const kind = KIND, ready = await haveFull(), aim = strength({ depth: depth(), eng: kind }), people = [];
     for (const p of api.people()) {
       const g = await idb.get('games', p.id), all = (await idb.get('reviews', p.id)) || { order: [], items: {} }, find = kit.finder(all);
       const games = (g && g.games ? g.games.filter(api.counts) : []).slice(0, MOST), todo = [];
       for (const x of games) { const id = find(x), it = id && all.items[id]; if (!it || strength(it) < aim) todo.push({ p, g: x, old: it || null }); }
       people.push({ ...p, games: games.length, todo });
     }
-    return { kind, people };
+    return { kind, ready, people };
   }
   const chosen = () => plan.people.filter((p) => wants(p.id)).flatMap((p) => p.todo).sort((a, b) => (a.old ? 1 : 0) - (b.old ? 1 : 0) || b.g.date - a.g.date);
   function estimate(list, d) {
@@ -48,25 +49,24 @@ export function initLab(api) {
       '<div class="lab-who">' + plan.people.map((p) => '<label class="lab-p"><input type="checkbox" data-who="' + esc(p.id) + '"' + (wants(p.id) ? ' checked' : '') + '><span><b>' + esc(p.name) + '</b><br><span class="note">' + (p.todo.length ? p.todo.length + ' of ' + p.games + ' games to deepen' : p.games ? (p.games === 1 ? 'its one game is' : 'all ' + p.games + ' games are') + ' done at this level' : 'no games on this laptop yet') + '</span></span></label>').join('') + '</div>' +
       '<div class="row" style="align-items:flex-end;margin-top:12px"><label style="min-width:240px">How deep<select id="labDepth">' + LEVELS.map(([d, name]) => '<option value="' + d + '"' + (d === depth() ? ' selected' : '') + '>' + name + (d === depth() ? time(d) : '') + '</option>').join('') + '</select></label>' +
       '<label style="min-width:240px">Power<select id="labHard">' + [['all', 'Everything'], ['most', 'Leave one core free'], ['half', 'Half']].map(([k, name]) => { const t = teamSize(k, plan.kind); return '<option value="' + k + '"' + (k === hard() ? ' selected' : '') + '>' + name + ': ' + t + ' engine' + (t === 1 ? '' : 's') + '</option>'; }).join('') + '</select></label>' +
-      '<button class="btn" type="button" id="labGo"' + (list.length ? '' : ' disabled') + '>' + (list.length ? 'Analyse ' + list.length + ' game' + (list.length === 1 ? '' : 's') : 'Nothing to do') + '</button></div>' +
-      (plan.kind === 'full' ? '<p class="note">Full-strength engine, on ' + n + ' of this laptop\'s ' + cores() + ' cores.</p>' : '<div class="row" style="margin-top:12px"><button class="btn ghost" type="button" id="labGet">' + (loading ? 'Cancel' : 'Get the full-strength engine (99 MB, once)') + '</button><span class="note" style="margin:0" id="labGetSay">Until then the standard engine is used.</span></div>') +
+      '<button class="btn" type="button" id="labGo"' + (list.length && plan.ready ? '' : ' disabled') + '>' + (list.length ? 'Analyse ' + list.length + ' game' + (list.length === 1 ? '' : 's') : 'Nothing to do') + '</button></div>' +
+      (plan.ready ? '<p class="note">Full-strength engine, on ' + n + ' of this laptop\'s ' + cores() + ' cores.</p>' : '<p class="note" id="labGetSay" aria-live="polite">' + (trouble ? esc(trouble) + ' <button class="btn ghost" type="button" id="labGet">Try again</button>' : 'Getting the full-strength engine (99 MB, once)…') + '</p>') +
       '<p class="note">Plug the laptop in, and keep Li Chess as the tab on show. Each game is saved as it finishes, so you can stop at any time. New games: tap Check new games on the Report first.</p>' + (note ? '<p style="margin:10px 0 0" aria-live="polite">' + note + '</p>' : '') + '</div><div id="labDone"></div>';
     for (const b of out.querySelectorAll('[data-who]')) b.onchange = () => { const id = b.getAttribute('data-who') || '-', skip = (get('skip', []) || []).filter((x) => x !== id); put('skip', b.checked ? skip : [...skip, id]); draw(); };
     $('labDepth').onchange = () => { put('depth', +$('labDepth').value); note = ''; draw(); };
     $('labHard').onchange = () => { put('hard', $('labHard').value); draw(); };
     $('labGo').onclick = start;
-    if ($('labGet')) $('labGet').onclick = fetchEngine;
+    if ($('labGet')) $('labGet').onclick = () => { trouble = ''; draw(); fetchEngine(); };
     if (!timed && list.length && !kit.pace.per(plan.kind, depth())) { timed = true; kit.pace.time().then(() => { if (!run && $('labGo')) draw(); }); }   // a second or two of work, for the first estimate
   }
+  // The full engine comes by itself, once; until it is here, reviews on the other tabs use the small one
   async function fetchEngine() {
-    if (loading) { loading.abort(); return; }
-    const mine = loading = new AbortController(), say = (t) => { if ($('labGetSay')) $('labGetSay').textContent = t; };
-    $('labGet').textContent = 'Cancel';
-    let said = '';
-    try { await downloadFull((x) => say(x < 1 ? 'Downloading… ' + Math.floor(x * 100) + '%' : 'Checking the file…'), mine.signal); } catch (e) { said = mine.signal.aborted ? 'Download cancelled.' : e instanceof TypeError ? 'The download was interrupted. Try again.' : e.message; }
+    if (loading) return;
+    if (await haveFull()) { store.set('engine', 'full'); return; }
+    loading = new AbortController();
+    try { await downloadFull((x) => { if ($('labGetSay')) $('labGetSay').textContent = x < 1 ? 'Getting the full-strength engine: ' + Math.floor(x * 100) + '% of 99 MB' : 'Checking the engine…'; }, loading.signal); store.set('engine', 'full'); trouble = ''; } catch (e) { trouble = e instanceof TypeError ? 'The engine\'s download was interrupted.' : e.message; }
     loading = null;
-    await draw();
-    if (said) say(said);
+    if ($('labDepth')) draw();
   }
 
   function drawRun() {
@@ -98,7 +98,7 @@ export function initLab(api) {
       }
       const n = Math.min(teamSize(hard(), kind), jobs.length);
       for (let k = 0; k < n && !over(); k++) {   // one after another: starting them together needs the most memory at once
-        try { const e = kind === 'full' ? await startFull(Engine) : new Engine(); await e.ready; mine.team.push(e); say('Starting the engines: ' + mine.team.length + ' of ' + n); } catch (e) { if (!mine.team.length) throw e; break; }   // no room for another: carry on with these
+        try { const e = await startFull(Engine); await e.ready; mine.team.push(e); say('Starting the engines: ' + mine.team.length + ' of ' + n); } catch (e) { if (!mine.team.length) throw e; break; }   // no room for another: carry on with these
       }
       t0 = Date.now();
       const finish = (r) => {
@@ -144,5 +144,6 @@ export function initLab(api) {
     await draw();
     listDone(rows);
   }
+  fetchEngine();
   return { draw, running: () => !!run };
 }

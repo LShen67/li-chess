@@ -19,6 +19,8 @@ export function caughtOne(guard, run, now = Date.now()) {
   const n = soFar(run, now) + 1;
   return { ...(run || {}), n, last: now, ...(guard && guard.on && n >= guard.limit ? { shut: now } : {}) };
 }
+// A golden monster found first time earns an extra one: the count goes back by one
+export const bonus = (run, now = Date.now()) => ({ ...(run || {}), n: soFar(run, now) - 1, last: now });
 export const opened = (run, now = Date.now()) => ({ ...run, n: 0, open: Math.max(now, (run.shut || 0) + 1) });
 // Two devices: the caves closed on one are closed on the other, until they are opened on either
 export function mergeRun(a, b) {

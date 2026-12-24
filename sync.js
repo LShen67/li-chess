@@ -7,7 +7,7 @@ import { mergeRun } from './limit.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
-export const APP = 2;   // 2: reviews in a file for each month
+export const APP = 3;   // 2: reviews in a file for each month; 3: golden caves
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */
@@ -26,7 +26,7 @@ function oneMonster(x, y) {
   const p = turn(x), q = turn(y), i = [0, 1, 2].find((k) => p[k] !== q[k]), t = i == null || p[i] > q[i] ? p : q;
   return { ...first(split(x), split(y)), stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15), ...(t[0] ? { seen: t[0], lvl: t[1], due: t[2] } : {}) };
 }
-const KNOWN = ['user', 'solved', 'analysis', 'monsters', 'trophies', 'guard', 'run', 'focus'];
+const KNOWN = ['user', 'solved', 'analysis', 'monsters', 'trophies', 'guard', 'run', 'focus', 'gold'];
 const rest = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !KNOWN.includes(k)));   // from a newer version: kept, though not understood
 export const unknown = rest;
 export const mergeProgress = (a, b) => ({
@@ -38,6 +38,7 @@ export const mergeProgress = (a, b) => ({
   trophies: union(a.trophies, b.trophies, first),
   guard: later(a.guard, b.guard) || null,
   run: mergeRun(a.run, b.run),
+  gold: union(a.gold, b.gold, (x, y) => ({ theme: x.theme <= y.theme ? x.theme : y.theme, n: Math.max(x.n || 1, y.n || 1), got: union(x.got, y.got, (p, q) => ({ at: Math.min(p.at, q.at), first: p.at === q.at ? p.first || q.first : p.at < q.at ? p.first : q.first })) })),   // by week: which golden monsters were caught, and whether first time
   focus: !a.focus || !b.focus ? a.focus || b.focus || null : (a.focus.v || 0) !== (b.focus.v || 0) ? ((a.focus.v || 0) > (b.focus.v || 0) ? a.focus : b.focus) : a.focus.week !== b.focus.week ? (a.focus.week > b.focus.week ? a.focus : b.focus) : a.focus.at !== b.focus.at ? (a.focus.at < b.focus.at ? a.focus : b.focus) : first(a.focus, b.focus),   // this week's; the first device to choose decides
 });
 export const mergeGames = (a, b) => later(a, b) || null;

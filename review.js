@@ -709,6 +709,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   let loading = null;
   async function engineBox(message) {
     const kind = wanted(), stored = await haveFull();
+    if (api.laptop) { $('rvEngine').closest('label').hidden = true; $('rvEngineBox').hidden = true; return; }   // a laptop always uses the full engine (lab.js fetches it)
     $('rvEngine').value = kind;
     if (kind === 'full' && !stored) $('rvAdv').open = true;
     $('rvEngineBox').hidden = kind === 'lite' && !stored && !message;

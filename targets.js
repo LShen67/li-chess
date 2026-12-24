@@ -2,7 +2,7 @@
 // Worked out from the board itself, and checked against the line the engine expects, so a label means something was won.
 import { Chess } from './vendor/chess.js';
 
-export const VERSION = 1;   // raised when the rules below change, so saved games are looked at again
+export const VERSION = 2;   // raised when the rules below change, so saved games are looked at again
 export const TARGETS = {
   unprotected: { no: 1, name: 'Unprotected piece', many: 'unprotected pieces', what: 'Nothing was guarding it, so it was free to take.', tip: 'Before every move, look for pieces that nobody is guarding, yours and theirs.', clue: 'Something isn\'t being guarded!' },
   weak: { no: 2, name: 'Weakly protected piece', many: 'weakly protected pieces', what: 'It was guarded, but not well enough: taking it, or attacking it once more, won something.', tip: 'Count attackers and defenders. One more attacker than defenders wins the piece.', clue: 'Count the attackers and the defenders!' },

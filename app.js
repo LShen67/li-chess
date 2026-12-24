@@ -3,8 +3,9 @@
 import { Chess } from './vendor/chess.js';
 import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initHunt } from './hunt.js';
-import { trendCard, pickFocus } from './trends.js';
-import { makeGuard, matches, closed, soFar, caughtOne, opened } from './limit.js';
+import { trendCard, pickFocus, weekOf } from './trends.js';
+import { coachPage } from './coach.js';
+import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
 import { TARGETS, VERSION, targetOf } from './targets.js';
 import { strength } from './pace.js';
 import { initLab, isLaptop } from './lab.js';
@@ -34,11 +35,11 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'guard', 'run', 'extra', 'checked', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'extra', 'checked', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
-const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'guard', 'run']);   // what sync shares: not the tab, the sound or the engine
+const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run']);   // what sync shares: not the tab, the sound or the engine
 let sync = null, quiet = false;   // quiet: this change came from sync itself
 const changed = (k) => { if (sync && !quiet && SHARED.has(k)) sync.soon(); };
 const keyFor = (k, id = WHO) => (PERSONAL.has(k) && id ? k + '@' + id : k);
@@ -345,8 +346,17 @@ function drawFocus() {
   if (!f) { el.innerHTML = ''; return; }
   const t = TARGETS[f.theme], did = f.ids.filter((id) => SOLVED[id]).length;
   el.innerHTML = '<h2>This week\'s target</h2><div class="card focus"><p class="fo-say"><span class="tno">' + t.no + '</span> <b>' + t.name + '.</b> You missed ' + f.n + ' ' + t.many + ' in your last ' + f.games + ' checked games. ' + t.tip + '</p><div class="row">' +
-    f.ids.map((id, i) => '<button type="button" class="btn' + (SOLVED[id] ? ' ghost' : '') + '" data-focus="' + esc(id) + '">' + (SOLVED[id] ? '✓ ' : '') + 'Puzzle ' + (i + 1) + '</button>').join('') + '</div><p class="note">' + (did === f.ids.length ? 'All done for this week. Well played! A new one comes on Monday.' : 'From your own games. ' + (did ? did + ' of ' + f.ids.length + ' solved.' : 'A new one comes every Monday.')) + ' <button type="button" class="linky" data-targets>See all seven targets</button></p></div>';
+    f.ids.map((id, i) => '<button type="button" class="btn' + (SOLVED[id] ? ' ghost' : '') + '" data-focus="' + esc(id) + '">' + (SOLVED[id] ? '✓ ' : '') + 'Puzzle ' + (i + 1) + '</button>').join('') + '</div><p class="note">' + (did === f.ids.length ? 'All done for this week. Well played! A new one comes on Monday.' : 'From your own games. ' + (did ? did + ' of ' + f.ids.length + ' solved.' : 'A new one comes every Monday.')) + ' <button type="button" class="linky" data-targets>See all seven targets</button> · <button type="button" class="linky" data-coach>Page for the coach</button></p></div>';
+  if (hunt) hunt.golden();
 }
+function openCoach() {
+  const me = people.list.find((p) => p.id === WHO), avg = document.querySelector('.avg .ac');
+  $('coachOut').innerHTML = coachPage({ name: me ? me.name : 'Player', analysis: ANALYSIS, puzzles: PUZZLES, accuracy: avg ? avg.textContent.replace('%', '') : '', gold: store.get('gold', {}), boardHtml, esc, day });
+  document.body.classList.add('coaching');
+  window.scrollTo(0, 0);
+}
+$('coachClose').onclick = () => { document.body.classList.remove('coaching'); window.scrollTo(0, 0); };
+$('coachPrint').onclick = () => window.print();
 function openPuzzle(id) {
   const at = PUZZLES.find((p) => p.id === id);
   pFilter = at && at.m.t ? at.m.t : 'all';
@@ -359,6 +369,7 @@ function openPuzzle(id) {
 $('tab-report').addEventListener('click', (e) => {
   const fo = e.target.closest('[data-focus]'), hit = e.target.closest('.hit');
   if (e.target.closest('[data-targets]')) { pFilter = 'all'; pIndex = 0; puzzlesOld = true; openTab('practise'); window.scrollTo(0, 0); return; }
+  if (e.target.closest('[data-coach]')) { openCoach(); return; }
   if (fo) { openPuzzle(fo.getAttribute('data-focus')); return; }
   if (hit) { trendTip(hit); return; }
   const so = e.target.closest('[data-sort]');
@@ -512,7 +523,21 @@ function mistakesOf(g, fens, ucis, ev, best, depth, lines) {
     const m = mistakes[mistakes.length - 1];
     if (big(m)) m.t = targetOf(m.fen, m.best, lines[i]);
   }
-  return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth, v: VERSION };
+  return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth, d: g.date, v: VERSION };
+}
+// The targets the player did find, by the same yardstick as the missed ones: the best move was played, it went for a target, and
+// the next best would have cost at least 20 points of winning chances; or it was checkmate. Taking back what was just taken
+// doesn't count.
+function foundIn(g, fens, ucis, info) {
+  const me = g.color === 'white' ? 'w' : 'b', out = {};
+  for (let i = SKIP; i < ucis.length; i++) {
+    const l = info[i] ? info[i].lines : [];
+    if (i === ucis.length - 1 && fens[i].split(' ')[1] === me && new Chess(fens[i + 1]).isCheckmate()) { out.king = (out.king || 0) + 1; continue; }   // he gave checkmate
+    if (fens[i].split(' ')[1] !== me || !l[1] || l[0].pv[0] !== ucis[i] || winPct(l[0], me) - winPct(l[1], me) < 20 || ucis[i - 1].slice(2, 4) === ucis[i].slice(2, 4)) continue;
+    const t = targetOf(fens[i], ucis[i], l[0].pv);
+    if (t) out[t] = (out[t] || 0) + 1;
+  }
+  return out;
 }
 // A reviewed game needs no second check: its mistakes, puzzles and monsters come from the review, and again from a stronger one
 async function learnFrom(all) {
@@ -523,13 +548,13 @@ async function learnFrom(all) {
     const id = find(g), it = id && all.items[id], by = it ? strength(it) : 0;
     if (!it || !it.ev || it.ev.length !== g.moves.length + 1 || (ANALYSIS[g.id] && ((ANALYSIS[g.id].by || 0) > by || (ANALYSIS[g.id].by === by && ANALYSIS[g.id].v === VERSION)))) continue;
     const { fens, ucis } = positions(g.moves);
-    ANALYSIS[g.id] = { ...mistakesOf(g, fens, ucis, it.ev.map((e, i) => (i < SKIP ? null : e)), it.info.map((x) => (x && x.lines[0] && x.lines[0].pv[0]) || null), it.depth, it.info.map((x) => (x && x.lines[0] ? x.lines[0].pv : null))), by };
+    ANALYSIS[g.id] = { ...mistakesOf(g, fens, ucis, it.ev.map((e, i) => (i < SKIP ? null : e)), it.info.map((x) => (x && x.lines[0] && x.lines[0].pv[0]) || null), it.depth, it.info.map((x) => (x && x.lines[0] ? x.lines[0].pv : null))), by, d: g.date, f: foundIn(g, fens, ucis, it.info) };
     if (++n % 3 === 0) await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
   }
   for (const g of GAMES) {   // checked but not reviewed, before the tactical targets were known: label them from the best move alone
     const a = ANALYSIS[g.id];
     if (!a || a.v === VERSION) continue;
-    ANALYSIS[g.id] = { ...a, v: VERSION, mistakes: a.mistakes.map((m) => (big(m) ? { ...m, t: targetOf(m.fen, m.best) } : m)) };
+    ANALYSIS[g.id] = { ...a, v: VERSION, d: g.date, mistakes: a.mistakes.map((m) => (big(m) ? { ...m, t: targetOf(m.fen, m.best) } : m)) };
     if (++n % 3 === 0) await new Promise((ok) => setTimeout(ok, 0));
   }
   if (n) store.set('analysis', ANALYSIS);
@@ -808,10 +833,14 @@ function solved(text) {
 /* ---------------- Start-up ---------------- */
 
 let review = null;
-try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: reviewsChanged, said: (text, share) => { if (checking) drawBar(text, share); } }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
+try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, laptop: isLaptop(), games: () => GAMES, short, saved: reviewsChanged, said: (text, share) => { if (checking) drawBar(text, share); } }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null, lab = null;
 try {
-  hunt = initHunt({ limit: {   // how the hunt asks about its limit
+  hunt = initHunt({ gold: {   // this week's three golden monsters: the puzzles of the weekly target
+    now: () => { const f = store.get('focus', null); return f && f.v === 2 && f.week === weekOf(Date.now()) && TARGETS[f.theme] ? { week: f.week, theme: f.theme, ids: f.ids, got: (store.get('gold', {})[f.week] || { got: {} }).got } : null; },
+    won: (id, first) => { const f = store.get('focus', null), all = store.get('gold', {}), w = all[f.week] || { theme: f.theme, n: f.ids.length, got: {} }; if (!w.got[id]) w.got[id] = { at: Date.now(), first }; all[f.week] = w; store.set('gold', all); if (first) store.set('run', bonus(store.get('run', null))); return f.ids.filter((x) => !w.got[x]).length; },
+    weeks: () => Object.entries(store.get('gold', {})).filter(([, w]) => Object.keys(w.got).length >= (w.n || 3) && TARGETS[w.theme]).sort((x, y) => (x[0] < y[0] ? 1 : -1)) },
+    limit: {   // how the hunt asks about its limit
     closed: () => closed(store.get('guard', null), store.get('run', null)),
     left: () => { const g = store.get('guard', null); return g && g.on ? Math.max(0, g.limit - soFar(store.get('run', null))) : null; },
     count: () => store.set('run', caughtOne(store.get('guard', null), store.get('run', null))),
@@ -1126,13 +1155,13 @@ sync = initSync({
     savePeople();
     drawPeople();
   },
-  progress: (id) => ({ ...store.get('extra', {}, id), ...(id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null), guard: store.get('guard', null), run: store.get('run', null) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id), guard: store.get('guard', null, id), run: store.get('run', null, id) }) }),
+  progress: (id) => ({ ...store.get('extra', {}, id), ...(id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null), gold: store.get('gold', {}), guard: store.get('guard', null), run: store.get('run', null) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id), gold: store.get('gold', {}, id), guard: store.get('guard', null, id), run: store.get('run', null, id) }) }),
   setProgress(id, x, merge) {
     const all = merge(sync.api.progress(id), x);   // something may have been added here while the other device's was arriving
     quiet = true;
     if (Object.keys(unknown(all)).length) store.set('extra', unknown(all), id);   // saved by a newer version: passed on untouched
     if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); Object.assign(TROPHIES, all.trophies); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
-    for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus', 'guard', 'run']) if (all[k]) store.set(k, all[k], id);
+    for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run']) if (all[k]) store.set(k, all[k], id);
     quiet = false;
     if (id === WHO) { redraw(); drawPeople(); drawLimit(); } else if (hunt) hunt.family();
   },

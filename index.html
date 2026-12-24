@@ -86,6 +86,12 @@
   .targets details { border-bottom: 1px solid var(--line); } .targets summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; } .targets summary::-webkit-details-marker { display: none; } .targets summary::after { content: "›"; font-size: 20px; color: var(--soft); transition: transform .15s; } .targets details[open] summary::after { transform: rotate(90deg); } .targets .tn { margin-left: auto; font-size: 18px; font-weight: 700; } .targets .none { opacity: .55; }
   .tgame { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; width: 100%; margin: 0 0 8px; padding: 10px 12px; border: 0; border-radius: 10px; background: var(--tagbg); color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; } .tgame .note { margin: 0; font-weight: 400; }
   .lab-who { display: flex; flex-wrap: wrap; gap: 10px; } .lab-p { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 16px 10px 12px; border-radius: 12px; background: var(--tagbg); color: var(--ink); font-size: 15px; cursor: pointer; } .lab-p input { width: 20px; height: 20px; margin: 0; flex: none; } .lab-p .note { margin: 0; }
+  /* the coach's page: on screen, and on paper */
+  #coach { display: none; } .coaching .wrap > :not(#coach) { display: none !important; } .coaching #coach { display: block; max-width: 820px; margin: 0 auto; }
+  #coach h1 { font-size: 26px; margin: 14px 0 6px; } #coach h2 { font-size: 19px; margin: 22px 0 8px; } .co-t { background: var(--card); } .co-t th { vertical-align: bottom; white-space: normal !important; } .co-t th, .co-t td { padding: 7px 8px; } .co-s td { font-weight: 700; border-top-width: 2px; }
+  .co-b { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; } .co-b figure { margin: 0; break-inside: avoid; } .co-b .board { pointer-events: none; } .co-b figcaption { margin-top: 6px; font-size: 13px; }
+  @media (max-width: 480px) { .co-t { font-size: 13px; } .co-t th { font-size: 11px; } .co-t th, .co-t td { padding: 6px 3px; } }
+  @media print { @page { margin: 14mm; } body { background: #fff !important; } .co-act { display: none !important; } #coach { max-width: none !important; } .co-b { grid-template-columns: repeat(3, 1fr); } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
   .avg { margin: 0 0 10px; font-weight: 600; } .bands { display: flex; flex-wrap: wrap; gap: 5px; margin: 12px 0 0; } .bands .ac { font-size: 12px; font-weight: 600; }
   /* every heading sorts: a faint arrow says so, and the one in use has a solid one. The tap area is bigger than it looks */
   .so { position: relative; border: 0; background: none; padding: 10px 0 15px; font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; } th[aria-sort=ascending] .so, th[aria-sort=descending] .so { color: var(--accent); }
@@ -301,6 +307,8 @@
       </details>
     </div>
   </section>
+
+  <section id="coach"><div class="row co-act"><button class="btn" type="button" id="coachPrint">Print or save as PDF</button><button class="btn ghost" type="button" id="coachClose">Close</button></div><div id="coachOut"></div></section>
 
   <footer>
     Games come from the <a href="https://www.chess.com/news/view/published-data-api" target="_blank" rel="noopener">Chess.com Published-Data API</a> and the
