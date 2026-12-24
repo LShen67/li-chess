@@ -1,7 +1,7 @@
 // Li Chess: patterns across a player's Chess.com / Lichess games, mistakes found by Stockfish on this device,
 // and puzzles made from those mistakes. Everything stays in this browser (IndexedDB + localStorage).
 import { Chess } from './vendor/chess.js';
-import { initReview, accBand, BANDS } from './review.js';
+import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initHunt } from './hunt.js';
 import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE } from './sync.js';
 import qrcode from './vendor/qrcode.js';
@@ -305,16 +305,17 @@ async function drawRecent(known) {
   if (!el || !review) return;
   const when = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()] + (Date.now() - t < 330 * 864e5 ? '' : ' ' + String(d.getFullYear()).slice(2)); };
   const count = (n, kind) => (n ? '<span class="rv-k k-' + kind + '">' + n + '</span>' : '<span class="note">0</span>');
-  const tint = (a) => '<span class="ac ac-' + accBand(a) + '">' + a + '%</span>', mine = GAMES.map((g) => { const id = review.savedId(all, g), t = id && all.items[id].tot; return t ? t[g.color === 'white' ? 'w' : 'b'].acc : null; }).filter((a) => a != null);
+  const tint = (a, quick) => '<span class="ac ac-' + accBand(a) + '"' + (quick ? ' title="Quick check only"' : '') + '>' + (quick ? '<i role="img" aria-label="Quick check only: ">⚡</i>' : '') + a + '%</span>', quick = review.quickOnes(all).length, time = quick ? review.upgradeTime(quick) : '', mine = GAMES.map((g) => { const id = review.savedId(all, g), t = id && all.items[id].tot; return t ? t[g.color === 'white' ? 'w' : 'b'].acc : null; }).filter((a) => a != null);
   const avg = mine.length ? Math.round(mine.reduce((a, b) => a + b, 0) / mine.length) : 0;
-  el.innerHTML = (mine.length > 1 ? '<p class="avg">Average accuracy ' + tint(avg) + ' over ' + many(mine.length) + ' reviewed</p>' : '') + '<table class="recent"><tr><th>Date</th><th>Played</th><th>Against</th><th>Result</th><th class="num">Accuracy</th><th class="num" title="Brilliant moves"><span class="rv-k k-brilliant" role="img" aria-label="Brilliant moves">!!</span></th><th class="num" title="Great moves"><span class="rv-k k-great" role="img" aria-label="Great moves">!</span></th><th class="num" title="Blunders"><span class="rv-k k-blunder" role="img" aria-label="Blunders">??</span></th></tr>' +
+  el.innerHTML = (mine.length > 1 ? '<p class="avg">Average accuracy ' + tint(avg) + ' over ' + many(mine.length) + ' reviewed</p>' : '') + (quick ? '<div class="quick"><span><b>⚡ Quick check only</b> on ' + many(quick) + ', so their numbers are less exact.</span><button type="button" class="btn" data-upgrade>Upgrade to Smart' + (time ? ' · about ' + time : '') + '</button></div>' : '') + '<table class="recent"><tr><th>Date</th><th>Played</th><th>Against</th><th>Result</th><th class="num">Accuracy</th><th class="num" title="Brilliant moves"><span class="rv-k k-brilliant" role="img" aria-label="Brilliant moves">!!</span></th><th class="num" title="Great moves"><span class="rv-k k-great" role="img" aria-label="Great moves">!</span></th><th class="num" title="Blunders"><span class="rv-k k-blunder" role="img" aria-label="Blunders">??</span></th></tr>' +
     GAMES.slice(0, 15).map((g, i) => {
       const id = review.savedId(all, g), t = id && all.items[id].tot && all.items[id].tot[g.color === 'white' ? 'w' : 'b'], link = (text) => '<button type="button" class="rg" data-game="' + i + '">' + text + '</button>';
       return '<tr><td>' + when(g.date) + '</td><td class="side"><img src="pieces/' + (g.color === 'white' ? 'w' : 'b') + 'K.svg" alt="" width="20" height="20">' + (g.color === 'white' ? 'White' : 'Black') + '</td><td>' + esc(short(g)) + '</td><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener" class="' + (g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : '') + '">' + { win: 'Won', loss: 'Lost', draw: 'Draw' }[g.result] + '</a></td>' +
-        (t ? '<td class="num">' + link(t.acc == null ? 'Open' : tint(t.acc)) + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.great, 'great') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="4">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
+        (t ? '<td class="num">' + link(t.acc == null ? 'Open' : tint(t.acc, all.items[id].depth < SMART)) + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.great, 'great') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="4">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
     }).join('') + '</table>' + (mine.length ? '<p class="bands">' + BANDS.map(([, c, text]) => '<span class="ac ac-' + c + '">' + text + '</span>').join('') + '</p>' : '') + '<p class="note"><b>!!</b> brilliant moves, <b>!</b> great moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
 }
 $('tab-report').addEventListener('click', (e) => {
+  if (e.target.closest('[data-upgrade]')) { openTab('review'); window.scrollTo(0, 0); review.upgrade(); return; }
   const b = e.target.closest('[data-game]'), g = b && GAMES[+b.getAttribute('data-game')];
   if (!g) return;
   openTab('review');

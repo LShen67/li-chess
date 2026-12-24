@@ -7,7 +7,7 @@ import { haveFull, downloadFull, removeFull, startFull } from './engine-full.js'
 import { crewSize, share } from './crew.js';
 import { gameByLink } from './lichess.js';
 import { story } from './story.js';
-import { initPace, howLong } from './pace.js';
+import { initPace, howLong, strength } from './pace.js';
 
 /* ---------------- Reading a PGN ---------------- */
 
@@ -363,6 +363,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
   async function save(r) {   // true if it is safely on this device
     const all = (await idb.get('reviews')) || { order: [], items: {} }, id = idOf(r);
+    if (all.items[id] && strength(all.items[id]) > strength(r)) return true;   // a stronger one is there already (the full engine may have given way to the standard one)
     all.items[id] = { at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, sum: tale(r), tot: totals(r), ev: r.ev, info: r.info };
     all.order = [id, ...all.order.filter((x) => x !== id)].slice(0, KEEP);
     for (const k of Object.keys(all.items)) if (!all.order.includes(k)) delete all.items[k];
@@ -417,7 +418,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (!BOOK) { try { BOOK = await (await fetch('vendor/openings.json')).json(); } catch (e) { BOOK = {}; } }
     return build(moves, meta, clocks);
   }
-  const good = (it, depth) => !!it && it.depth >= depth && (it.eng === 'full' || wanted() === 'lite');   // already done at least this well
+  const good = (it, depth) => !!it && strength(it) >= strength({ depth, eng: wanted() });   // already done at least this well
   async function engineReady() {
     if (wanted() !== 'full' || (await haveFull())) return true;
     status('Download the full engine first, or choose the standard one.', 0);
@@ -445,6 +446,18 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     }
     $('rvManyGo').disabled = false;
     if (!todo.length) { status('Those games are already reviewed and saved.', 1); return; }
+    await runAll(todo, depth, 'tap Review them all to carry on');
+  }
+  // Saved reviews that were only a quick check, and doing those again as smart ones
+  const quickOnes = (all) => all.order.filter((id) => { const it = all.items[id]; return it.depth < SMART && (it.moves.length > 20 || !it.meta.gid); });
+  async function upgrade() {
+    if (batch || (R && !R.done && !$('rvStop').hidden)) return;   // something is being reviewed already: the page shows it
+    if (!(await engineReady())) return;
+    const all = (await idb.get('reviews')) || { order: [], items: {} }, todo = [];
+    for (const id of quickOnes(all)) { const it = all.items[id], r = await prepare(it.moves, it.meta, it.clocks); if (!r.error) todo.push(r); }
+    if (todo.length) await runAll(todo, SMART, 'tap Upgrade on the Report tab to carry on');
+  }
+  async function runAll(todo, depth, again) {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear them
     const mine = {}, size = todo.reduce((t, r) => t + r.fens.length, 0), t0 = Date.now();
     let did = 0, saved = 0, last = null;
@@ -465,7 +478,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (R !== last) return;   // another game was opened meanwhile: leave its own message
     const games = (k) => k + ' game' + (k === 1 ? '' : 's');
     status(saved === todo.length ? games(saved) + ' reviewed and saved on this device. Read them any time from the list above, even offline.'
-      : last.done ? 'This device ran out of room after ' + games(saved) + '; those are saved.' : 'Stopped. ' + games(saved) + ' of ' + todo.length + ' saved; tap Review them all to carry on.', saved / todo.length);
+      : last.done ? 'This device ran out of room after ' + games(saved) + '; those are saved.' : 'Stopped. ' + games(saved) + ' of ' + todo.length + ' saved; ' + again + '.', saved / todo.length);
     $('rvSetup').classList.remove('folded');
   }
   async function fromPgn() {
@@ -759,5 +772,5 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' as ' + g.color + ' v ' + esc(api.short(g)) + ' · ' + esc(g.opening) + '</option>').join('');
   }
   recent().then(() => setTimeout(writeTales, 1500));
-  return { fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, savedId, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, savedId, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

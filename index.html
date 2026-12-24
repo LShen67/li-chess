@@ -68,6 +68,7 @@
   /* accuracy, from deep green (amazing) to red */
   .ac { display: inline-block; padding: 3px 7px; border-radius: 9px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .ac-amazing { background: #0E7A3F; color: #fff; } .ac-decent { background: #A9DDA6; color: #11371A; } .ac-average { background: #F5E08A; color: #3D3200; } .ac-below { background: #F9C38B; color: #4A2400; } .ac-low { background: #F0A29A; color: #4A0F0A; }
+  .ac i { font-style: normal; font-size: .8em; margin: 0 1px 0 -3px; } .quick { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--tagbg); font-size: 14px; } .quick span { flex: 1 1 190px; }
   .avg { margin: 0 0 10px; font-weight: 600; } .bands { display: flex; flex-wrap: wrap; gap: 5px; margin: 12px 0 0; } .bands .ac { font-size: 12px; font-weight: 600; }
   .rg { border: 0; background: none; padding: 10px 0 10px 8px; min-height: 40px; color: var(--accent); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
   @media (max-width: 430px) { .recent, .recent .rg { font-size: 13px; } .recent th { font-size: 11px; } .recent td, .recent th { padding-right: 4px; } .recent td:last-child, .recent th:last-child { padding-right: 0; } }
@@ -270,7 +271,7 @@
         </div>
       </div>
       <details class="card rv-how"><summary>How moves are labelled</summary>
-        <p>A <b>smart</b> review checks every move quickly, then looks closely only at the turning points: moves that cost something, and the best chances found or missed. <b>Quick</b>, <b>Deep</b>, <b>Deepest</b> and <b>Maximum</b> look 12, 16, 20 and 24 half-moves ahead at every move.</p>
+        <p>A <b>smart</b> review checks every move quickly, then looks closely only at the turning points: moves that cost something, and the best chances found or missed. <b>Quick</b>, <b>Deep</b>, <b>Deepest</b> and <b>Maximum</b> look 12, 16, 20 and 24 half-moves ahead at every move. Only the strongest review of each game is kept.</p>
         <p>Each move is compared with Stockfish's best move, by how much it changes the chance of winning (Lichess's published scale, 0 to 100).</p>
         <p>The arrows are the three best moves in the position before the one just played: the thicker the arrow, the stronger the move.</p>
         <ul>

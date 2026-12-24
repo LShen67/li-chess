@@ -2,6 +2,7 @@
 // holds a key that can reach only that repository. A round is: see what changed there, merge it with what is here, and
 // send back anything it was missing. Merging only ever adds (the best stars, the deepest review), so two devices can be
 // used at once, or offline, and nobody's progress is overwritten.
+import { strength } from './pace.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/', KEEP = 100;
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
@@ -37,7 +38,7 @@ export const gatherGames = (a, b) => together(a, b, (top, low) => {
   return add.length ? { games: [...top.games, ...add].sort((x, y) => y.date - x.date) } : null;
 });
 export function mergeReviews(a, b) {
-  const rank = (r) => [r.depth || 0, r.eng === 'full' ? 1 : 0, (r.sum ? 1 : 0) + (!r.tot ? 0 : r.tot.w && r.tot.w.great != null ? 2 : 1), r.at || 0];
+  const rank = (r) => [strength(r), (r.sum ? 1 : 0) + (!r.tot ? 0 : r.tot.w && r.tot.w.great != null ? 2 : 1), r.at || 0];
   const items = union(a && a.items, b && b.items, (x, y) => { const p = rank(x), q = rank(y); for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return p[i] > q[i] ? x : y; return first(x, y); });
   const order = Object.keys(items).sort((x, y) => (items[y].at || 0) - (items[x].at || 0) || (x < y ? -1 : 1)).slice(0, KEEP);
   return { order, items: Object.fromEntries(order.map((id) => [id, items[id]])) };
