@@ -3,6 +3,7 @@
 // send back anything it was missing. Merging only ever adds (the best stars, the deepest review), so two devices can be
 // used at once, or offline, and nobody's progress is overwritten.
 import { strength } from './pace.js';
+import { mergeRun } from './limit.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/', KEEP = 100;
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
@@ -28,6 +29,8 @@ export const mergeProgress = (a, b) => ({
   analysis: union(a.analysis, b.analysis, (x, y) => ((x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : first(x, y))),   // from the stronger check, then the newer way of labelling
   monsters: union(a.monsters, b.monsters, oneMonster),
   trophies: union(a.trophies, b.trophies, first),
+  guard: later(a.guard, b.guard) || null,
+  run: mergeRun(a.run, b.run),
   focus: !a.focus || !b.focus ? a.focus || b.focus || null : (a.focus.v || 0) !== (b.focus.v || 0) ? ((a.focus.v || 0) > (b.focus.v || 0) ? a.focus : b.focus) : a.focus.week !== b.focus.week ? (a.focus.week > b.focus.week ? a.focus : b.focus) : a.focus.at !== b.focus.at ? (a.focus.at < b.focus.at ? a.focus : b.focus) : first(a.focus, b.focus),   // this week's; the first device to choose decides
 });
 export const mergeGames = (a, b) => later(a, b) || null;

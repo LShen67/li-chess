@@ -58,7 +58,29 @@ export function initHunt(api) {
   }
   const mid = (id, mood, text, button) => '<div class="h-mid">' + drawMonster(id, 'big', mood) + '<p>' + text + '</p>' + (button || '') + '</div>';
   const albumButton = () => (total() ? '<button class="h-btn sky" type="button" data-hunt="album">My monsters (' + total() + ')</button>' : '') + (trophies().length ? '<button class="h-btn sky" type="button" data-hunt="shelf">🏆 Trophies (' + trophies().length + ')</button>' : '');
+  // The caves are closed: enough hunting for one go, until a grown-up types the password
+  let asking = false, wrong = '';
+  function drawClosed() {
+    const typed = $('huntKey') ? $('huntKey').value : '';
+    out.innerHTML = top() + '<div class="h-mid">' + drawMonster('hello', 'big', 'happy') + '<p>Brilliant hunting! The monsters have gone to bed, and the caves are closed.</p>' + (asking
+      ? '<form class="h-key" id="huntForm"><label for="huntKey">Grown-up\'s password</label><input id="huntKey" type="password" autocomplete="off" maxlength="40"><button class="h-btn" type="submit">Open the caves</button><span class="h-no" aria-live="polite">' + esc(wrong) + '</span></form>'
+      : '<button class="h-btn sun" type="button" data-hunt="ask">Ask a grown-up</button>') + '</div><div class="h-row">' + albumButton() + '</div>';
+    const form = $('huntForm');
+    if (!form) return;
+    $('huntKey').value = typed;
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const text = $('huntKey').value;
+      form.querySelector('button').disabled = true;
+      wrong = await api.limit.open(text);
+      if ($('huntKey')) $('huntKey').value = '';
+      asking = !!wrong;
+      if (page === 'cave') { drawCave(); if (wrong) $('huntKey').focus(); }
+    };
+  }
   function drawCave() {
+    if (api.limit.closed()) { drawClosed(); return; }
+    asking = false; wrong = '';
     const { free, show: fresh } = three(), out2 = escaped(), one = out2.length ? out2[Math.floor(skip / 3) % out2.length] : null, show = !one ? fresh : fresh.length ? [one, ...fresh.slice(0, 2)] : out2.slice(0, 3), checked = api.games().filter((g) => api.analysis()[g.id]).length, unchecked = api.games().filter((g) => !api.analysis()[g.id] && g.moves.length >= 10).length;
     const more = (text) => '<button class="h-btn' + (text ? '' : ' sun') + '" type="button" data-hunt="search">' + (text || 'Find more') + '</button>';
     let h = top();
@@ -68,7 +90,7 @@ export function initHunt(api) {
     else if (!show.length) h += mid('hello', 'happy', (total() ? 'Wow! You caught them all!' : 'No monsters here. Well played!') + ' Play more games and new ones will move in.', '<div class="h-row">' + (unchecked ? more() : '') + albumButton() + '</div>');
     else {
       h += '<h2 class="h-title">Which cave do you dare to open?</h2><div class="h-caves">' + show.map((x) => '<button type="button" class="h-cave" data-pick="' + esc(x.id) + '"><span class="h-hole">' + drawMonster(x.id, x.size, '') + '</span><span class="h-sign">' + nameOf(x.id) + '<small>' + (x.back ? '<b class="h-back">It\'s back!</b> ' : '') + (x.size === 'legend' ? '👑 ' : '') + moves(need(x)) + '</small></span></button>').join('') + '</div>' +
-        '<div class="h-row">' + (free.length > 3 || out2.length > 1 ? '<button class="h-btn sun" type="button" data-hunt="swap">Other caves</button>' : unchecked ? more() : '') + albumButton() + '</div><p class="h-count">' + free.length + ' monster' + (free.length === 1 ? ' is' : 's are') + ' still hiding…' + (out2.length ? '<br>' + out2.length + (out2.length === 1 ? ' has' : ' have') + ' escaped and come back!' : '') + '</p>' + (free.length > 3 && unchecked && free.length < 10 ? '<div class="h-row">' + more() + '</div>' : '');
+        '<div class="h-row">' + (free.length > 3 || out2.length > 1 ? '<button class="h-btn sun" type="button" data-hunt="swap">Other caves</button>' : unchecked ? more() : '') + albumButton() + '</div><p class="h-count">' + free.length + ' monster' + (free.length === 1 ? ' is' : 's are') + ' still hiding…' + (out2.length ? '<br>' + out2.length + (out2.length === 1 ? ' has' : ' have') + ' escaped and come back!' : '') + (api.limit.left() != null ? '<br>🌙 ' + api.limit.left() + ' more before bedtime' : '') + '</p>' + (free.length > 3 && unchecked && free.length < 10 ? '<div class="h-row">' + more() + '</div>' : '');
     }
     out.innerHTML = h;
   }
@@ -109,6 +131,7 @@ export function initHunt(api) {
   function begin(id) {
     const x = caught[id] ? { id, ...caught[id] } : all().find((y) => y.id === id);
     if (!x) return;
+    if (api.limit.closed()) { page = 'cave'; draw(); window.scrollTo(0, 0); return; }
     fight = { x, again: !!caught[id], back: isOut(id), fen: x.fen, sel: null, targets: null, last: null, hint: null, hints: 0, misses: 0, done: false, wait: false, mood: '', say: isOut(id) ? 'Hee hee, I escaped! Do you still remember how to catch me?' : rhyme(x.id, x.san), cls: '', fresh: true, party: false };
     const f = fight, p = x.prev || api.before(x.id);
     // The first move is the one missed in the game; for the bigger monsters the engine's best answer follows, and then the next
@@ -134,7 +157,7 @@ export function initHunt(api) {
     const f = fight, x = f.x;
     return '<div class="h-party" role="dialog" aria-label="Caught"><div class="confetti" aria-hidden="true">' + Array.from({ length: 26 }, (_, i) => '<i style="--x:' + (i * 3.9) + '%;--d:-' + (i * 7 % 26) * 100 + 'ms;--c:' + ['#FFC93C', '#1FC7C1', '#FF9A73', '#FFFFFF', '#0FA3A8'][i % 5] + '"></i>').join('') + '</div>' +
       '<div class="h-win">' + drawMonster(x.id, x.size, 'happy') + '<h2>' + (f.back ? 'Caught again!' : f.again ? 'You did it again!' : 'Caught!') + '</h2>' + stars(f.stars) + '<p>' + esc(f.why) + '</p><p>' + (f.back ? (friend(caught[x.id]) ? nameOf(x.id) + ' is your friend for good! 💛' : 'It won\'t get out again for a while.') : f.again ? nameOf(x.id) + ' is impressed.' : nameOf(x.id) + ' is yours!') + '</p>' + (x.t ? '<p class="tg">🎯 Target ' + TARGETS[x.t].no + ': ' + TARGETS[x.t].name + '</p>' : '') + (f.up ? '<p class="up">New badge: ' + rank().icon + ' ' + f.up + '!</p>' : '') +
-      '<div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Hunt again!</button><button class="h-btn sky" type="button" data-hunt="album">My monsters</button></div></div></div>';
+      (api.limit.closed() ? '<p>🌙 That was the last one for now!</p>' : '') + '<div class="h-row"><button class="h-btn" type="button" data-hunt="cave">' + (api.limit.closed() ? 'All done!' : 'Hunt again!') + '</button><button class="h-btn sky" type="button" data-hunt="album">My monsters</button></div></div></div>';
   }
   function board() { const f = fight; $('huntBoard').innerHTML = boardHtml(f.fen, f.x.color === 'black', f.sel, f.targets, f.last, f.hint); }
   function speak(text, cls, mood) { fight.say = text; fight.cls = cls || ''; fight.mood = mood || ''; drawFight(); }
@@ -208,6 +231,7 @@ export function initHunt(api) {
     if (f.back) { if (!struggled) lvl++; due = lvl >= GAPS.length ? 0 : t + (struggled ? GAPS[0] : GAPS[lvl]) * DAY; }
     caught[id] = { ...keep, stars: Math.max(f.stars, had ? had.stars : 0), at: had ? had.at : t, lvl, due, seen: f.back || !had ? t : had.seen || had.at };
     store.set('monsters', caught);
+    api.limit.count();
     api.solved(id);
     const now = rank().name;
     f.why = why(done, after); f.up = now !== before ? now : '';
@@ -247,11 +271,12 @@ export function initHunt(api) {
     const what = b.getAttribute('data-hunt');
     if (what === 'sound') { store.set('sound', !sound()); if (sound()) play('win'); draw(); }
     else if (what === 'leave') { page = 'cave'; fight = null; api.leave(); }
+    else if (what === 'ask') { asking = true; wrong = ''; draw(); $('huntKey').focus(); }
     else if (what === 'swap') { skip += 3; draw(); }
     else if (what === 'hint') clue();
     else if (what === 'search') { api.search(); draw(); }
     else if (what === 'setup') api.setup();
     else { clearTimeout(timer); page = what; fight = trophy = null; draw(); window.scrollTo(0, 0); }
   };
-  return { draw: () => { if (page !== 'fight') draw(); }, progress: (did, n) => { const s = $('huntStatus'); if (s) s.textContent = 'Looking for monsters… ' + did + ' of ' + n + ' games'; } };
+  return { draw: () => { if (page !== 'fight' && !(document.activeElement && document.activeElement.id === 'huntKey' && api.limit.closed())) draw(); }, progress: (did, n) => { const s = $('huntStatus'); if (s) s.textContent = 'Looking for monsters… ' + did + ' of ' + n + ' games'; } };
 }

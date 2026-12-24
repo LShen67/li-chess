@@ -31,3 +31,5 @@ The smart review (the default, in `review.js`) checks every position at depth 12
 A reviewed game feeds everything else: its mistakes, puzzles and monsters come from the review (`learnFrom` in `app.js`), and brilliant and great moves become trophies in the hunt. A caught monster slips out after 3, 10, 30 and 90 days, so the move is practised again. `trends.js` draws accuracy and blunders over time and picks a target to work on each week.
 
 `targets.js` says which of seven tactical targets a missed move was after: an unprotected piece, a weakly protected one, the king's danger zone, a pinned piece, forkable pieces, a royal line-up or a trapped piece. On 300 Lichess puzzles it had not been tuned on, its answer matched one of Lichess's own themes 88% of the time (forks 88%, pins 76%, skewers 96%, trapped pieces 70%, hanging pieces and mates 100%).
+
+The hunt limit (`limit.js`, off until a grown-up sets a password) closes the caves after a number of monsters in one go. Only a salted hash of the password is kept.

@@ -4,6 +4,7 @@ import { Chess } from './vendor/chess.js';
 import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initHunt } from './hunt.js';
 import { trendCard, pickFocus } from './trends.js';
+import { makeGuard, matches, closed, soFar, caughtOne, opened } from './limit.js';
 import { TARGETS, VERSION, targetOf } from './targets.js';
 import { strength } from './pace.js';
 import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE } from './sync.js';
@@ -32,11 +33,11 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'guard', 'run', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
-const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus']);   // what sync shares: not the tab, the sound or the engine
+const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'guard', 'run']);   // what sync shares: not the tab, the sound or the engine
 let sync = null, quiet = false;   // quiet: this change came from sync itself
 const changed = (k) => { if (sync && !quiet && SHARED.has(k)) sync.soon(); };
 const keyFor = (k, id = WHO) => (PERSONAL.has(k) && id ? k + '@' + id : k);
@@ -819,7 +820,12 @@ let review = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: reviewsChanged }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null;
 try {
-  hunt = initHunt({ $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS, trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
+  hunt = initHunt({ limit: {   // how the hunt asks about its limit
+    closed: () => closed(store.get('guard', null), store.get('run', null)),
+    left: () => { const g = store.get('guard', null); return g && g.on ? Math.max(0, g.limit - soFar(store.get('run', null))) : null; },
+    count: () => store.set('run', caughtOne(store.get('guard', null), store.get('run', null))),
+    open: async (text) => { const wrong = await checkPassword(text); if (!wrong) { store.set('run', opened(store.get('run', null) || {})); drawPeople(); drawLimit(); } return wrong; } },
+    $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS, trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }
@@ -895,7 +901,7 @@ const savePeople = () => { try { localStorage.setItem('chesscoach.players', JSON
 const busy = () => running || (review && review.busy());
 function drawPeople() {
   $('players').innerHTML = people.list.map((p) => '<button type="button" class="player' + (p.id === people.now ? ' on' : '') + '" data-player="' + esc(p.id) + '" aria-pressed="' + (p.id === people.now) + '">' + esc(p.name) + '</button>').join('') +
-    '<button type="button" class="player add" data-do="add">+ Add player</button><button type="button" class="player add" data-do="rename">Rename</button>' + (people.list.length > 1 ? '<button type="button" class="player add" data-do="remove">Remove</button>' : '') + '<button type="button" class="player add" data-do="sync">' + (sync && sync.on() ? 'Synced ✓' : 'Sync devices') + '</button>';
+    '<button type="button" class="player add" data-do="add">+ Add player</button><button type="button" class="player add" data-do="rename">Rename</button>' + (people.list.length > 1 ? '<button type="button" class="player add" data-do="remove">Remove</button>' : '') + '<button type="button" class="player add" data-do="sync">' + (sync && sync.on() ? 'Synced ✓' : 'Sync devices') + '</button><button type="button" class="player add" data-do="limit">Hunt limit: ' + ((store.get('guard', null) || {}).on ? 'on' : 'off') + '</button>';
 }
 async function wipe(id) {
   const keys = [...PERSONAL].map((k) => keyFor(k, id));
@@ -937,6 +943,9 @@ $('players').onclick = async (e) => {
       return;
     }
     me.name = name; me.nameAt = Date.now(); savePeople(); drawPeople(); if (sync.on()) sync.soon(0);
+  } else if (what === 'limit') {
+    $('limitCard').hidden = !$('limitCard').hidden;
+    drawLimit();
   } else if (what === 'sync') {
     $('syncCard').hidden = !$('syncCard').hidden;
     drawSync();
@@ -949,6 +958,46 @@ $('players').onclick = async (e) => {
     savePeople();
     location.reload();
   }
+};
+
+/* ---------------- The hunt limit (limit.js) ---------------- */
+
+// Checks a grown-up's password. A wrong one makes the next try wait, longer each time, so it can't be guessed by the hour.
+async function checkPassword(text) {
+  const guard = store.get('guard', null), t = store.get('tries', null) || { n: 0, until: 0 }, wait = Math.ceil((t.until - Date.now()) / 1000);
+  if (wait > 0) return 'Too many tries. Wait ' + (wait > 90 ? Math.ceil(wait / 60) + ' minutes' : wait + ' seconds') + ', then try again.';
+  if (!guard || (await matches(guard, text))) { store.set('tries', null); return ''; }
+  const n = t.n + 1;
+  store.set('tries', { n, until: n >= 3 ? Date.now() + 30000 * Math.min(20, 2 ** (n - 3)) : 0 });
+  return 'That isn\'t the password.';
+}
+function drawLimit() {
+  const box = $('limitCard'), g = store.get('guard', null), me = people.list.find((p) => p.id === WHO), run = store.get('run', null);
+  if (!box || box.hidden || box.contains(document.activeElement)) return;   // not while a password is being typed
+  const name = esc(me ? me.name : 'This player'), pick = '<label style="min-width:150px">Close the caves after<select id="liN">' + [5, 8, 10, 15, 20].map((n) => '<option value="' + n + '"' + (n === ((g && g.limit) || 8) ? ' selected' : '') + '>' + n + ' monsters</option>').join('') + '</select></label>', field = (id, text) => '<label style="min-width:150px">' + text + '<input id="' + id + '" type="password" autocomplete="off" maxlength="40"></label>';
+  box.innerHTML = '<h3>Hunt limit for ' + name + '</h3>' + (g && g.on
+    ? '<p style="margin:0 0 10px">On. After ' + g.limit + ' monsters in one go the caves close, and only your password opens them.' + (closed(g, run) ? ' <b>They are closed now.</b>' : '') + '</p><div class="row" style="align-items:flex-end">' + field('liOld', 'Your password') + (closed(g, run) ? '<button class="btn" type="button" data-limit="open">Open the caves</button>' : '') + '<button class="btn ghost" type="button" data-limit="off">Turn off</button></div>'
+    : '<p style="margin:0 0 10px">After this many monsters in one go the caves close, until you type a password. Choose one ' + name + ' won\'t guess, and not one you use anywhere else.</p><div class="row" style="align-items:flex-end">' + pick + field('liNew', 'New password') + field('liTwo', 'Again') + '<button class="btn" type="button" data-limit="on">Turn on</button></div>') +
+    '<p class="note" id="liSay" aria-live="polite"></p>';
+}
+$('limitCard').onclick = async (e) => {
+  const b = e.target.closest('[data-limit]'); if (!b) return;
+  const what = b.getAttribute('data-limit'), say2 = (t) => { $('liSay').textContent = t; };
+  if (what === 'on') {
+    const p = $('liNew').value;
+    if (p.length < 4) { say2('Use at least 4 letters or numbers.'); return; }
+    if (p !== $('liTwo').value) { say2('The two don\'t match. Type them again.'); return; }
+    store.set('guard', await makeGuard(p, +$('liN').value));
+    store.set('run', { n: 0, last: 0, shut: 0, open: Date.now() });
+  } else {
+    const wrong = await checkPassword($('liOld').value);
+    if (wrong) { say2(wrong); $('liOld').value = ''; return; }
+    if (what === 'open') store.set('run', opened(store.get('run', null) || {}));
+    else store.set('guard', { on: false, at: Date.now() });
+  }
+  if (document.activeElement) document.activeElement.blur();
+  drawPeople(); drawLimit();
+  if (hunt) hunt.draw();
 };
 
 /* ---------------- Sync between devices (sync.js) ---------------- */
@@ -1013,14 +1062,14 @@ sync = initSync({
     savePeople();
     drawPeople();
   },
-  progress: (id) => (id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id) }),
+  progress: (id) => (id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null), guard: store.get('guard', null), run: store.get('run', null) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id), guard: store.get('guard', null, id), run: store.get('run', null, id) }),
   setProgress(id, x, merge) {
     const all = merge(sync.api.progress(id), x);   // something may have been added here while the other device's was arriving
     quiet = true;
     if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); Object.assign(TROPHIES, all.trophies); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
-    for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus']) if (all[k]) store.set(k, all[k], id);
+    for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus', 'guard', 'run']) if (all[k]) store.set(k, all[k], id);
     quiet = false;
-    if (id === WHO) redraw();
+    if (id === WHO) { redraw(); drawPeople(); drawLimit(); }
   },
   games: (id) => idb.get('games', id),
   async setGames(id, x, merge) {
