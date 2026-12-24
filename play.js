@@ -1,0 +1,59 @@
+// Moving the pieces on a board: drag one, or tap it and then a square. It only marks the squares that are there and says
+// which move was made; the page draws the board.
+import { Chess } from './vendor/chess.js';
+
+// now(): the position on the board, or null when nothing may be moved. onMove(move): from chess.js, with a queen for a pawn
+// that gets to the end. Call the function it returns after each drawing of the board.
+export function playable(el, now, onMove) {
+  let sel = null, targets = {}, drag = null, fen = null;
+  const at = (sq) => el.querySelector('[data-sq="' + sq + '"]'), under = (e) => { const x = document.elementFromPoint(e.clientX, e.clientY), b = x && el.contains(x) && x.closest('[data-sq]'); return b ? b.getAttribute('data-sq') : null; };
+  const own = (sq) => { const p = fen && sq && new Chess(fen).get(sq); return !!p && p.color === fen.split(' ')[1]; };
+  function mark() {
+    for (const x of el.querySelectorAll('.sel, .dot, .cap')) x.classList.remove('sel', 'dot', 'cap');
+    if (!sel || !at(sel)) return;
+    at(sel).classList.add('sel');
+    for (const sq of Object.keys(targets)) at(sq).classList.add(at(sq).querySelector('img') ? 'cap' : 'dot');
+  }
+  function pick(sq) {
+    sel = sq; targets = {};
+    if (sq) for (const m of new Chess(fen).moves({ square: sq, verbose: true })) if (!targets[m.to] || m.promotion === 'q') targets[m.to] = m;
+    mark();
+  }
+  function play(sq) { const m = targets[sq]; pick(null); onMove(m); }
+  function tap(sq) { if (!sq) pick(null); else if (sel && targets[sq]) play(sq); else pick(own(sq) && sq !== sel ? sq : null); }
+  const image = () => drag && at(drag.from) && at(drag.from).querySelector('img');
+  const drop = () => { const i = image(); if (i) { i.style.transform = ''; i.style.position = ''; i.style.zIndex = ''; } drag = null; };
+  el.addEventListener('pointerdown', (e) => {
+    if (!fen || (e.pointerType === 'mouse' && e.button)) return;
+    const sq = under(e);
+    if (!own(sq) || (sel && targets[sq])) return;   // a tap on a square is dealt with when it is let go
+    drag = { from: sq, x: e.clientX, y: e.clientY, was: sel === sq, moved: false, id: e.pointerId };
+    pick(sq);
+    try { el.setPointerCapture(e.pointerId); } catch (x) { /* it will do without */ }
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    drag.moved = true;
+    const i = image();
+    if (i) { i.style.position = 'relative'; i.style.zIndex = 5; i.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.15)'; }
+  });
+  el.addEventListener('pointerup', (e) => {
+    if (!fen) return;
+    if (!drag) { if (e.pointerType !== 'mouse' || !e.button) tap(under(e)); return; }
+    if (e.pointerId !== drag.id) return;
+    const d = drag, sq = under(e);
+    drop();
+    if (d.moved) { if (targets[sq]) play(sq); else if (sq !== d.from) pick(null); }
+    else if (d.was) pick(null);
+  });
+  el.addEventListener('pointercancel', () => { if (drag) { drop(); pick(null); } });
+  el.addEventListener('click', (e) => { const b = e.detail === 0 && fen && e.target.closest('[data-sq]'); if (b) tap(b.getAttribute('data-sq')); });   // from the keyboard
+  return function drawn() {
+    const f = now();
+    if (f !== fen) { fen = f; sel = null; targets = {}; drag = null; }
+    for (const b of el.querySelectorAll('[data-sq]')) b.classList.toggle('mv', own(b.getAttribute('data-sq')));
+    mark();
+  };
+}

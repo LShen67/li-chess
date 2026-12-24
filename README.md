@@ -55,3 +55,5 @@ The charts take every analysed game in sets of 20 (`setSize` in `history.js`), a
 "What can they take now?" (`danger.js`): each chance a player gave away becomes a puzzle in two steps. First be the other player and find what the move allowed, then go back to before it and find a safer one. They are under Gave away on the Practise tab, and in the hunt as tricksters, one of the three caves while there are any. A quiet reply that didn't stand out by 5 points of winning chances is left out as too vague; it still counts in the giveaway rate.
 
 With two or more players, a report also shows its player side by side with the others over the last 30 games of each (`versus.js`). It isn't shown to a player whose hunt has a limit.
+
+In Review any other move can be tried by moving a piece (`play.js` moves them, `tryMove` in `review.js` judges them): a quick look, then a closer one, as in a smart review. What is tried lives in a copy of the game, never in the saved review.

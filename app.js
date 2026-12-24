@@ -1389,7 +1389,7 @@ if ($('tab-' + lastTab) && (lastTab !== 'laptop' || lab)) openTab(lastTab);
     else if (back.then && back.then.load) checkNew(false);
   } else autoCheck();
 })();
-window.chessCoachDebug = { judge, review: () => review && review.state(), puzzles: () => PUZZLES.map((p) => ({ id: p.id, fen: p.m.fen, best: p.m.best, played: p.m.played, cat: p.cat, id2: p.g.id, gave: p.gave || null })), now: () => pState && { id: pState.p.id, goal: pState.goal, done: pState.done, wait: !!pState.wait } };   // for the tests
+window.chessCoachDebug = { judge, tried: () => review && review.tried(), review: () => review && review.state(), puzzles: () => PUZZLES.map((p) => ({ id: p.id, fen: p.m.fen, best: p.m.best, played: p.m.played, cat: p.cat, id2: p.g.id, gave: p.gave || null })), now: () => pState && { id: pState.p.id, goal: pState.goal, done: pState.done, wait: !!pState.wait } };   // for the tests
 // Li Chess can be installed as an app of its own (manifest.webmanifest). Where the browser
 // offers that, show a button; it stays hidden once installed, and in browsers that only install from their own menu.
 let installEvent = null;

@@ -153,7 +153,8 @@
   .rv-right { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .rv-row { display: flex; gap: 8px; align-items: stretch; }
   .rv-boardwrap { position: relative; flex: 1 1 auto; min-width: 0; max-width: 480px; }
-  .rv-boardwrap .board { max-width: none; cursor: pointer; }
+  .rv-boardwrap .board { max-width: none; } .rv-boardwrap .sq.mv { cursor: grab; touch-action: none; }
+  .rv-try { margin: 6px 0 8px 30px; } .rv-say { display: flex; align-items: center; gap: 10px; min-height: 34px; } .rv-line2 { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 4px 0 8px; } .rv-line2 .rv-mv { width: auto; padding: 4px 6px; } .rv-line2 .rv-k { margin-left: 4px; } .rv-try .row { gap: 6px; } .rv-try .btn { flex: 1 1 auto; padding: 10px; font-size: 14px; } .rv-try .btn:disabled { opacity: .5; }
   .rv-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   /* the three best moves: one colour, the thicker the better */
   .rv-arrows { --a: #1F62D0; opacity: .85; } .rv-arrows line { stroke: var(--a); stroke-linecap: round; } .rv-arrows path { fill: var(--a); }
@@ -284,6 +285,7 @@
             <div class="rv-boardwrap"><div class="board" id="rvBoard"></div><svg class="rv-arrows" id="rvArrows" viewBox="0 0 80 80" aria-hidden="true"></svg></div>
           </div>
           <div class="rv-player" id="rvBottom"></div>
+          <div class="rv-try" id="rvTry" hidden></div>
           <div class="rv-ctl" id="rvCtl">
             <button type="button" data-act="first" aria-label="First move">⏮</button>
             <button type="button" data-act="prev" aria-label="Previous move">◀</button>
@@ -305,6 +307,7 @@
       <details class="card rv-how"><summary>How moves are labelled</summary>
         <p>A <b>smart</b> review checks every move quickly, then looks closely only at the turning points: moves that cost something, and the best chances found or missed. <b>Quick</b>, <b>Deep</b>, <b>Deepest</b> and <b>Maximum</b> look 12, 16, 20 and 24 half-moves ahead at every move. Only the strongest review of each game is kept.</p>
         <p>Each move is compared with Stockfish's best move, by how much it changes the chance of winning (Lichess's published scale, 0 to 100).</p>
+        <p>Move a piece on the board to try another move, for either side. It is judged like a smart review: a quick look, then a closer one. A pawn that reaches the end becomes a queen. Nothing you try changes the saved review.</p>
         <p>The arrows are the three best moves in the position before the one just played: the thicker the arrow, the stronger the move.</p>
         <ul>
           <li><b>Best</b>: the engine's top move, or one that loses nothing. <b>Excellent</b>: up to 2 points lost. <b>Good</b>: up to 5.</li>

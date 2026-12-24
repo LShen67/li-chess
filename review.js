@@ -2,6 +2,7 @@
 // excellent, good, book, inaccuracy, mistake, miss, blunder), with an evaluation bar and graph, accuracy for both
 // players, the engine's better move, and a deeper look at any position. The labels are this app's own rules (they are
 // described on the page); the win-chance scale and the accuracy formula are the ones Lichess publishes.
+import { playable } from './play.js';
 import { Chess } from './vendor/chess.js';
 import { haveFull, downloadFull, removeFull, startFull } from './engine-full.js';
 import { crewSize, share } from './crew.js';
@@ -166,6 +167,8 @@ export function initReview(api) {
   const root = $('tab-review');
   if (!root) return;
   let R = null;            // the game on screen
+  let T = null;            // moves being tried out on it: a copy of the game up to there, with those moves on the end
+  const view = () => T || R;
   const pace = initPace(api);
   let engine = null, run = 0, deep = null, BOOK = null, crew = [], batch = null;
   const wanted = () => (store.get('engine', 'lite') === 'full' ? 'full' : 'lite');
@@ -405,6 +408,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
 
   function show(r) {
+    leaveTry();
     if (R && !R.done) for (const e of crew) e.stop();   // a review still running gives way to this one
     batch = null;
     run++;
@@ -529,8 +533,8 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   function findThird() {
     clearTimeout(scoutTimer);
     scoutTimer = setTimeout(async () => {
-      const r = R;
-      if (scouting || !r || !r.done || batch || !root.classList.contains('on')) return;
+      const r = view();
+      if (scouting || !r || !R.done || batch || !root.classList.contains('on')) return;
       const i = [r.ply - 1, r.ply].find((k) => lacking(r, k));   // this move, then the next one so it is ready
       if (i == null) return;
       scouting = true;
@@ -538,7 +542,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
         if (!scout) scout = new Engine();
         const res = await Promise.race([scout.analyse(r.fens[i], { depth: 12, multipv: 3, most: 8 }), scout.died]);
         (r.more || (r.more = {}))[i] = res.lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) }));
-        if (r === R && i === r.ply - 1) draw();
+        if (r === view() && i === r.ply - 1) draw();
       } catch (e) { (r.more || (r.more = {}))[i] = []; if (scout) scout.w.terminate(); scout = null; }   // two arrows will do
       scouting = false;
       findThird();
@@ -550,7 +554,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   function draw(soon) {
     if (soon) { if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = null; draw(); }, 250); return; }
     if (!R) return;
-    const r = R, i = r.ply - 1, mv = i >= 0 ? r.played[i] : null, c = i >= 0 ? r.cls[i] : null, ev = r.ev[r.ply];
+    const r = view(), i = r.ply - 1, mv = i >= 0 ? r.played[i] : null, c = i >= 0 ? r.cls[i] : null, ev = r.ev[r.ply];
     // board, badge and arrows
     $('rvBoard').innerHTML = boardHtml(r.fens[r.ply], r.flip, null, null, mv ? [mv.from, mv.to] : null, null);
     if (mv && c) { const sq = $('rvBoard').querySelector('[data-sq="' + mv.to + '"]'); if (sq) sq.insertAdjacentHTML('beforeend', '<span class="rv-badge rv-k k-' + c.kind + '">' + KINDS[c.kind].sym + '</span>'); }
@@ -564,6 +568,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       heads += '<marker id="rvHead' + k + '" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="' + head.toFixed(2) + '" markerHeight="' + head.toFixed(2) + '" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker>';
       lines = '<line stroke-width="' + w.toFixed(2) + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + (x1 + (x2 - x1) * end).toFixed(2) + '" y2="' + (y1 + (y2 - y1) * end).toFixed(2) + '" marker-end="url(#rvHead' + k + ')"/>' + lines;   // the best on top
     });
+    movable();
     $('rvArrows').innerHTML = '<defs>' + heads + '</defs>' + lines;
     findThird();
     // evaluation bar: White's share from the bottom (or the top when the board is turned)
@@ -578,21 +583,21 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       '<span class="rv-clock">' + lastClock(side) + '</span>';
     $('rvTop').innerHTML = player(r.flip ? 'w' : 'b');
     $('rvBottom').innerHTML = player(r.flip ? 'b' : 'w');
-    const t = r.done || r.first ? tale(r) : '';
+    const t = R.done || R.first ? tale(R) : '';
     $('rvStory').hidden = !t;
     $('rvStory').textContent = t;
-    drawCoach(); drawGraph(); drawSummary(); drawMoves();
-    $('rvDeepBox').hidden = !r.done;
+    drawTry(); drawCoach(); drawGraph(); drawSummary(); drawMoves();
+    $('rvDeepBox').hidden = !R.done;
   }
 
   function drawCoach() {
-    const r = R, i = r.ply - 1, el = $('rvCoach');
+    const r = view(), i = r.ply - 1, el = $('rvCoach');
     if (i < 0) {
       el.innerHTML = '<h3>' + esc(r.opening || 'Start of the game') + '</h3><p class="sub" style="margin:0">' + (r.done ? 'Step through with the arrows, or tap a move, a point on the graph or a number in the table.' : 'Stockfish is checking each move. You can step through while it works.') + '</p>';
       return;
     }
     const mv = r.played[i], c = r.cls[i], name = moveNo(i) + ' ' + mv.san;
-    if (!c) { el.innerHTML = '<h3>' + esc(name) + '</h3><p class="sub" style="margin:0">Not checked yet…</p>'; return; }
+    if (!c) { el.innerHTML = '<h3>' + esc(name) + '</h3><p class="sub" style="margin:0">' + (T ? 'The engine is thinking…' : 'Not checked yet…') + '</p>'; return; }
     const k = KINDS[c.kind], best = r.info[i].lines[0], bestSan = best ? sanLine(r.fens[i], best.pv, 1).replace(/^\d+(\.|…) /, '') : '';
     const pts = Math.round(c.loss);
     let say;
@@ -605,7 +610,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     else if (c.kind === 'miss') say = c.hadMate && pts <= 10 ? 'There was a forced mate, starting with ' + bestSan + '.' : 'The other side had just gone wrong, and ' + bestSan + ' would have punished it. This let about ' + pts + ' points of winning chances go.';
     else say = bestSan + ' was better. This cost about ' + pts + ' points of winning chances' + (r.ev[i + 1].mate != null && ((mv.color === 'w') === (r.ev[i + 1].mate < 0)) ? ', and it allows mate in ' + Math.abs(r.ev[i + 1].mate) : '') + '.';
     const line = best && !c.isBest && c.kind !== 'book' ? '<p class="rv-line"><b>Better:</b> ' + esc(sanLine(r.fens[i], best.pv, 8)) + ' <span class="note">(' + fmt(best) + ')</span></p>' : '';
-    const follow = r.info[i + 1] && r.info[i + 1].lines[0] && (c.isBest || c.kind === 'book') ? '<p class="rv-line"><b>Then:</b> ' + esc(sanLine(r.fens[i + 1], r.info[i + 1].lines[0].pv, 6)) + '</p>' : '';
+    const follow = r.info[i + 1] && r.info[i + 1].lines[0] && (T || c.isBest || c.kind === 'book') ? '<p class="rv-line"><b>' + (T ? 'Likely reply:' : 'Then:') + '</b> ' + esc(sanLine(r.fens[i + 1], r.info[i + 1].lines[0].pv, 6)) + '</p>' : '';
     const list = three(r, i), did = mv.from + mv.to + (mv.promotion || '');
     const options = list.length > 1 ? '<div class="rv-three"><b>Best moves here</b>' + list.map((m) => '<span class="rv-opt"><i style="height:' + Math.max(2, Math.round(m.w * 0.75)) + 'px"></i><b>' + esc(m.san) + '</b> ' + fmt(m.line) + (m.uci === did ? ' <em>played</em>' : '') + (m.drop > 10 ? ' <em>much weaker</em>' : '') + '</span>').join('') + '</div>' : '';
     el.innerHTML = '<div class="rv-head">' + badge(c.kind, true) + '<div><b>' + esc(name) + '</b> is ' + k.text + '<span class="note" style="display:block;margin:0">' + fmt(r.ev[i]) + ' → ' + fmt(r.ev[i + 1]) +
@@ -666,8 +671,94 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     return p;
   }
 
+  /* ----- trying out other moves ----- */
+  // Judged as a smart review does it: a quick look at the new position, then a closer one at both sides of the move
+  let tryRun = 0, tryBusy = false, tryQuick = Promise.resolve(), tryNote = '';
+  const movable = playable($('rvBoard'), () => (R && R.done && !batch && !endEval(view().fens[view().ply]) ? view().fens[view().ply] : null), (m) => tryMove(m));
+  function leaveTry() {
+    tryRun++;
+    if (tryBusy && engine) engine.stop();
+    tryBusy = false; T = null; tryNote = '';
+  }
+  function tryMove(m) {
+    const p = view().ply, now = R.played[p];
+    if ((!T || p === T.base) && now && now.from === m.from && now.to === m.to && (now.promotion || '') === (m.promotion || '')) { go(p + 1); return; }   // the move from the game: that one has been checked
+    stopDeep();
+    $('rvDeep').innerHTML = '';
+    const from = view(), cut = (a, n) => a.slice(0, n), c = new Chess(from.fens[p]), mv = c.move(m.san), base = T ? T.base : p;
+    leaveTry();
+    T = { meta: R.meta, flip: R.flip, arrow: R.arrow, opening: R.opening, base, more: {}, bookTo: Math.min(from.bookTo, p), clocks: cut(R.clocks, base), ply: p + 1,
+      fens: [...cut(from.fens, p + 1), c.fen()], played: [...cut(from.played, p), mv], ev: [...cut(from.ev, p + 1), null], info: [...cut(from.info, p + 1), null], cls: [...cut(from.cls, p), null] };
+    if (BOOK && T.bookTo === p && BOOK[c.fen().split(' ').slice(0, 4).join(' ')]) T.bookTo = p + 1;
+    draw();
+    judgeTry(T, p);
+  }
+  async function judgeTry(t, i) {
+    const mine = ++tryRun, over = () => mine !== tryRun || t !== T;
+    const look = async (k, how, most) => {
+      const end = endEval(t.fens[k]);
+      if (end) { t.ev[k] = end; t.info[k] = { lines: [], depth: 99 }; return; }
+      const eng = await getEngine();
+      if (over()) return;
+      tryBusy = true;
+      const res = await Promise.race([eng.analyse(t.fens[k], { ...how, multipv: 2, most }), eng.died]);
+      if (over()) return;
+      tryBusy = false;
+      const top = res.lines[0] || { cp: 0, pv: [] };
+      t.ev[k] = top.mate != null ? { mate: top.mate } : { cp: top.cp };
+      t.info[k] = { depth: how.depth, lines: res.lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) })) };
+    };
+    const tell = (note) => { if (over()) return; label(i, t); tryNote = note; draw(); };
+    try {
+      tryQuick = (async () => { if (!t.info[i]) await look(i, QUICK_LOOK, 8); if (!over()) await look(i + 1, QUICK_LOOK, 8); })();
+      await tryQuick;
+      tell('Looking closer…');
+      for (const k of [i, i + 1]) if (!over() && t.info[k].depth < CLOSE_LOOK.depth) await look(k, CLOSE_LOOK, 20);
+      tell('');
+    } catch (e) {
+      if (engine) { engine.w.terminate(); engine = null; }
+      tryBusy = false;
+      if (!over()) { tryNote = 'The engine stopped. Take the move back and try again.'; draw(); }
+    }
+  }
+  function drawTry() {
+    const el = $('rvTry'), t = T;
+    el.hidden = !R.done || !!batch;
+    if (el.hidden) return;
+    if (!t) { el.innerHTML = '<p class="note" style="margin:0">Want to try something else? Move a piece, and the engine tells you what it thinks.</p>'; return; }
+    const i = t.ply - 1, c = i >= t.base ? t.cls[i] : null, name = i >= t.base ? moveNo(i) + ' ' + t.played[i].san : '', c2 = new Chess(t.fens[t.ply]), next = t.info[t.ply] && t.info[t.ply].lines[0];
+    const over = c2.isCheckmate() ? ' Checkmate!' : c2.isGameOver() ? ' The game would be a draw.' : '';
+    const bare = (k, l) => sanLine(t.fens[k], l.pv, 1).replace(/^\d+(\.|…) /, ''), was = c && c.loss > 5 && t.info[i].lines[0], more = c ? (was ? ' ' + esc(bare(i, was)) + ' was better.' : '') + (next && next.pv.length ? ' Likely reply: ' + esc(bare(t.ply, next)) + '.' : '') : '';
+    const line = t.played.slice(t.base).map((m, k) => { const n = t.base + k; return '<button type="button" class="rv-mv' + (n + 1 === t.ply ? ' on' : '') + '" data-try="' + (n + 1) + '">' + (k && n % 2 ? '' : moveNo(n) + ' ') + esc(m.san) + (t.cls[n] ? badge(t.cls[n].kind) : '') + '</button>'; }).join('');
+    el.innerHTML = '<div class="rv-say" aria-live="polite">' + (name ? (c ? badge(c.kind, true) : '') + '<span><b>' + esc(name) + '</b>' + (c ? ' is ' + KINDS[c.kind].text + '.' + over + more : tryNote ? '' : ': the engine is thinking…') + (tryNote ? ' <span class="note">' + tryNote + '</span>' : '') + '</span>' : '<span>Back where you started trying.</span>') + '</div>' +
+      '<div class="rv-line2">' + line + '</div><div class="row"><button type="button" class="btn ghost" data-act2="undo">Take back</button><button type="button" class="btn ghost" data-act2="reply"' + (next && next.pv.length ? '' : ' disabled') + '>Play best ' + (i >= t.base ? 'reply' : 'move') + '</button><button type="button" class="btn" data-act2="leave">Back to the game</button></div>';
+  }
+  $('rvTry').onclick = (e) => {
+    const b = e.target.closest('[data-act2]'), at = e.target.closest('[data-try]');
+    if (!T) return;
+    if (at) { step(+at.getAttribute('data-try')); return; }
+    const what = b && b.getAttribute('data-act2'), t = T;
+    if (what === 'leave') go(t.base);
+    else if (what === 'reply') { const u = t.info[t.ply].lines[0].pv[0], m = new Chess(t.fens[t.ply]).moves({ verbose: true }).find((x) => x.from + x.to + (x.promotion || '') === u); if (m) tryMove(m); }
+    else if (what === 'undo') {
+      if (t.ply - 1 <= t.base) { go(t.base); return; }
+      const n = t.ply - 1;
+      leaveTry(); T = t; t.ply = n;
+      for (const k of ['played', 'cls']) t[k].length = n;
+      for (const k of ['fens', 'ev', 'info']) t[k].length = n + 1;
+      stopDeep(); draw();
+      if (!t.cls[n - 1]) judgeTry(t, n - 1);
+    }
+  };
+  function step(p) {   // through the moves being tried, and out of them at the start
+    if (!T || p < T.base) { go(p); return; }
+    stopDeep();
+    T.ply = Math.min(T.fens.length - 1, p);
+    draw();
+  }
   function go(p) {
     if (!R) return;
+    leaveTry();
     stopDeep();
     R.ply = Math.max(0, Math.min(R.fens.length - 1, p));
     draw();
@@ -680,9 +771,10 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
   async function lookDeeper() {
     if (deep) { stopDeep(); return; }
-    const r = R, fen = r.fens[r.ply], mine = deep = {};
+    const r = view(), fen = r.fens[r.ply], mine = deep = {};
     if (endEval(fen)) { $('rvDeep').innerHTML = '<p class="note">The game is over in this position.</p>'; deep = null; return; }
     $('rvDeepGo').textContent = 'Stop';
+    if (T) { try { await tryQuick; } catch (e) { /* said already */ } if (deep !== mine) return; if (tryBusy) { tryRun++; engine.stop(); tryBusy = false; tryNote = ''; drawTry(); } }   // this takes the place of the closer look
     const eng = await getEngine();
     if (deep !== mine) return;
     const showLines = (lines, d) => {
@@ -750,9 +842,9 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const b = e.target.closest('[data-act]');
     if (!b || !R) return;
     const a = b.getAttribute('data-act');
-    if (a === 'first') go(0); else if (a === 'prev') go(R.ply - 1); else if (a === 'next') go(R.ply + 1); else if (a === 'last') go(R.fens.length - 1);
-    else if (a === 'flip') { R.flip = !R.flip; draw(); }
-    else if (a === 'arrow') { R.arrow = !R.arrow; b.setAttribute('aria-pressed', R.arrow); draw(); }
+    if (a === 'first') go(0); else if (a === 'prev') step(view().ply - 1); else if (a === 'next') step(view().ply + 1); else if (a === 'last') step(view().fens.length - 1);
+    else if (a === 'flip') { R.flip = !R.flip; if (T) T.flip = R.flip; draw(); }
+    else if (a === 'arrow') { R.arrow = !R.arrow; if (T) T.arrow = R.arrow; b.setAttribute('aria-pressed', R.arrow); draw(); }
     else if (a === 'key') { for (let k = R.ply; k < R.played.length; k++) if (R.cls[k] && KEY[R.cls[k].kind]) { go(k + 1); return; } for (let k = 0; k < R.ply - 1; k++) if (R.cls[k] && KEY[R.cls[k].kind]) { go(k + 1); return; } }
   };
   $('rvMoves').onclick = (e) => { const b = e.target.closest('[data-ply]'); if (b) go(+b.getAttribute('data-ply')); };
@@ -766,11 +858,10 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   $('rvGraph').addEventListener('mouseleave', () => { if ($('rvHov')) $('rvHov').setAttribute('hidden', ''); if ($('rvTip')) $('rvTip').hidden = true; });
   $('rvGraph').addEventListener('click', (e) => { const p = hover(e); if (p != null) go(p); });
   $('rvDeepGo').onclick = lookDeeper;
-  $('rvBoard').onclick = (e) => { const box = $('rvBoard').getBoundingClientRect(); go(R.ply + (e.clientX - box.left < box.width / 2 ? -1 : 1)); };
   document.addEventListener('keydown', (e) => {
     if (!R || !root.classList.contains('on') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    const step = { ArrowLeft: R.ply - 1, ArrowRight: R.ply + 1, Home: 0, End: R.fens.length - 1 }[e.key];
-    if (step != null) { e.preventDefault(); go(step); }
+    const to = { ArrowLeft: view().ply - 1, ArrowRight: view().ply + 1, Home: 0, End: view().fens.length - 1 }[e.key];
+    if (to != null) { e.preventDefault(); step(to); }
   });
   let resizeTimer = null;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (R) drawGraph(); }, 150); });
@@ -784,5 +875,5 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
   recent().then(() => setTimeout(writeTales, 1500));
   const kit = { prepare, argsOf, label, item, keep, idOf, finder, endEval, pace, turningPoints };   // for the laptop analysis (lab.js)
-  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }
