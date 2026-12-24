@@ -51,3 +51,5 @@ Time estimates (`pace.js`) come from what the engine really took on this device,
 Two rates sum up the seven targets, on the Report, in the charts and on the coach's page. Catch rate: chances found out of all that mattered. Giveaway rate: chances given away divided by the games analysed (`point` in `history.js`, `tally` in `coach.js`).
 
 The charts take every analysed game in sets of 20 (`setSize` in `history.js`), as ten hold too few chances to say much; with fewer than 30 games the sets are of ten. The words beside them compare the same last two sets the charts end with.
+
+"What can they take now?" (`danger.js`): each chance a player gave away becomes a puzzle in two steps. First be the other player and find what the move allowed, then go back to before it and find a safer one. They are under Gave away on the Practise tab, and in the hunt as tricksters, one of the three caves while there are any. A quiet reply that didn't stand out by 5 points of winning chances is left out as too vague; it still counts in the giveaway rate.

@@ -5,6 +5,7 @@ import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initHunt } from './hunt.js';
 import { trendCard, pickFocus, weekOf } from './trends.js';
 import { coachPage, catchCard } from './coach.js';
+import { dangerOf, dangerId, plyOf, askOf, trickOf } from './danger.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
@@ -343,7 +344,7 @@ async function drawRecent(known) {
 function drawFocus() {
   const el = $('focus');
   if (!el) return;
-  const recent = GAMES.filter((g) => ANALYSIS[g.id]).slice(0, 30), missed = PUZZLES.filter((p) => p.m.t && recent.includes(p.g)).map((p) => p.m.t);
+  const recent = GAMES.filter((g) => ANALYSIS[g.id]).slice(0, 30), missed = PUZZLES.filter((p) => p.m.t && !p.gave && recent.includes(p.g)).map((p) => p.m.t);
   const old = store.get('focus', null), f = pickFocus(missed, recent.length, PUZZLES.map((p) => ({ id: p.id, t: p.m.t })), SOLVED, old);
   if (f && f !== old) store.set('focus', f);
   if (!f) { el.innerHTML = ''; return; }
@@ -357,7 +358,7 @@ let span = 'recent';
 function drawLong() {
   if (!$('catch')) return;
   const all = Object.values(HISTORY);
-  $('catch').innerHTML = catchCard(all, recentSince(), span);
+  $('catch').innerHTML = catchCard(all, recentSince(), span, buildPuzzles().filter((p) => p.gave && !SOLVED[p.id]).length);
   $('trend').innerHTML = trendCard(all, store.get('trendBy', 'games'));
 }
 function openCoach() {
@@ -370,7 +371,8 @@ $('coachClose').onclick = () => { document.body.classList.remove('coaching'); wi
 $('coachPrint').onclick = () => window.print();
 function openPuzzle(id) {
   const at = PUZZLES.find((p) => p.id === id);
-  pFilter = at && at.m.t ? at.m.t : 'all';
+  pGave = !!(at && at.gave);
+  pFilter = at && at.t ? at.t : 'all';
   pIndex = Math.max(0, PUZZLES.filter(inFilter).findIndex((p) => p.id === id));
   puzzlesOld = false;
   openTab('practise');
@@ -379,7 +381,7 @@ function openPuzzle(id) {
 }
 $('tab-report').addEventListener('click', (e) => {
   const fo = e.target.closest('[data-focus]'), hit = e.target.closest('.hit');
-  if (e.target.closest('[data-targets]')) { pFilter = 'all'; pIndex = 0; puzzlesOld = true; openTab('practise'); window.scrollTo(0, 0); return; }
+  if (e.target.closest('[data-targets],[data-gave]')) { pGave = !!e.target.closest('[data-gave]'); pFilter = 'all'; pIndex = 0; puzzlesOld = true; openTab('practise'); window.scrollTo(0, 0); return; }
   const by = e.target.closest('[data-by]'), sp = e.target.closest('[data-span]');
   if (by) { store.set('trendBy', by.getAttribute('data-by')); drawLong(); return; }
   if (sp) { span = sp.getAttribute('data-span'); drawLong(); return; }
@@ -524,7 +526,8 @@ async function analyseGame(g, engine, onPly, stopped) {
 }
 const big = (m) => m.mateMissed || m.kind !== 'inaccuracy';   // worth learning from
 // The player's mistakes in a game, from an evaluation of every position (White's side) and the best move and line in each
-function mistakesOf(g, fens, ucis, ev, best, depth, lines) {
+// clear: for each position, whether the best move stood out: by at least 5 points of winning chances, as in judge()
+function mistakesOf(g, fens, ucis, ev, best, depth, lines, clear = []) {
   const me = g.color === 'white' ? 'w' : 'b', mistakes = [];
   let thrown = false;
   for (let i = 0; i < ucis.length; i++) {
@@ -539,7 +542,11 @@ function mistakesOf(g, fens, ucis, ev, best, depth, lines) {
     if (!big(m)) continue;
     m.t = targetOf(m.fen, m.best, lines[i], led(fens[i - 1], ucis[i - 1]));
     // No chance missed: did it hand the opponent one instead? The same seven targets, on the player's own side.
-    if (!m.t && m.kind !== 'inaccuracy' && lines[i + 1]) m.o = targetOf(fens[i + 1], lines[i + 1][0], lines[i + 1], led(fens[i], ucis[i]));
+    if (!m.t && m.kind !== 'inaccuracy' && lines[i + 1]) {
+      m.o = targetOf(fens[i + 1], lines[i + 1][0], lines[i + 1], led(fens[i], ucis[i]));
+      if (m.o) m.r = lines[i + 1][0];   // the reply that goes for it, for the puzzles (danger.js)
+      if (m.o && clear[i + 1] === false) m.many = 1;   // but others were about as good
+    }
   }
   return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth, d: g.date, v: VERSION };
 }
@@ -566,7 +573,7 @@ function foundIn(g, fens, ucis, info) {
 function summarise(g, it) {   // a review, as the mistakes made and the targets found
   const by = strength(it);
   const { fens, ucis } = positions(g.moves);
-  return { ...mistakesOf(g, fens, ucis, it.ev.map((e, i) => (i < SKIP ? null : e)), it.info.map((x) => (x && x.lines[0] && x.lines[0].pv[0]) || null), it.depth, it.info.map((x) => (x && x.lines[0] ? x.lines[0].pv : null))), by, d: g.date, f: foundIn(g, fens, ucis, it.info) };
+  return { ...mistakesOf(g, fens, ucis, it.ev.map((e, i) => (i < SKIP ? null : e)), it.info.map((x) => (x && x.lines[0] && x.lines[0].pv[0]) || null), it.depth, it.info.map((x) => (x && x.lines[0] ? x.lines[0].pv : null)), it.info.map((x) => !x || !x.lines[1] || Math.abs(winPct(x.lines[0], 'w') - winPct(x.lines[1], 'w')) >= 5)), by, d: g.date, f: foundIn(g, fens, ucis, it.info) };
 }
 async function learnFrom(all) {
   if (!review) return false;
@@ -574,7 +581,7 @@ async function learnFrom(all) {
   let n = 0;
   for (const g of GAMES) {
     const id = find(g), it = id && all.items[id], by = it ? strength(it) : 0;
-    if (!it || !it.ev || it.ev.length !== g.moves.length + 1 || (ANALYSIS[g.id] && ((ANALYSIS[g.id].by || 0) > by || (ANALYSIS[g.id].by === by && ANALYSIS[g.id].v === VERSION)))) continue;
+    if (!it || !it.ev || it.ev.length !== g.moves.length + 1 || (ANALYSIS[g.id] && ((ANALYSIS[g.id].by || 0) > by || (ANALYSIS[g.id].by === by && ANALYSIS[g.id].v === VERSION && !ANALYSIS[g.id].mistakes.some((m) => m.o && !m.r))))) continue;
     ANALYSIS[g.id] = summarise(g, it);
     if (++n % 3 === 0) await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
   }
@@ -713,8 +720,8 @@ async function analyseRecent(next) {
 
 /* ---------------- Puzzles from your own games ---------------- */
 
-let pFilter = 'all';   // 'all', one of the seven targets, or 'other'
-const inFilter = (p) => pFilter === 'all' || (pFilter === 'other' ? !p.m.t : p.m.t === pFilter);
+let pGave = false, pFilter = 'all';   // the chances missed, or those given away; and of them 'all', one of the seven targets, or 'other'
+const inFilter = (p) => !!p.gave === pGave && (pFilter === 'all' || (pFilter === 'other' ? !p.t : p.t === pFilter));
 let PUZZLES = [], pIndex = 0, pState = null, checker = null;
 const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {}), TROPHIES = store.get('trophies', {});
 // Puzzles, monsters and the weekly target come from the latest fifty games; older games are for the statistics only
@@ -726,8 +733,10 @@ function buildPuzzles() {
     const a = ANALYSIS[g.id];
     if (!a) continue;
     for (const m of a.mistakes) {
+      const gave = dangerOf(m);
+      if (gave) { out.push({ id: dangerId(g.id, m.ply), g, m, t: m.o, gave, cat: TARGETS[m.o].name }); continue; }
       if (!m.best || m.best === m.played || !(m.mateMissed || (m.kind === 'blunder' && m.before >= 50) || (m.t && m.before >= 35))) continue;
-      out.push({ id: g.id + ':' + m.ply, g, m, cat: m.t ? TARGETS[m.t].name : m.mateMissed ? 'Missed mate' : m.before >= 80 ? 'Winning move missed' : 'Other mistakes' });
+      out.push({ id: g.id + ':' + m.ply, g, m, t: m.t, cat: m.t ? TARGETS[m.t].name : m.mateMissed ? 'Missed mate' : m.before >= 80 ? 'Winning move missed' : 'Other mistakes' });
     }
   }
   return out;
@@ -745,6 +754,7 @@ function boardHtml(fen, flip, sel, targets, last, hint) {
   }
   return h;
 }
+const better = (p, prev) => '<b>' + (p.g.color === 'white' ? 'White' : 'Black') + ' to move.</b> ' + (prev ? esc(p.g.opp) + ' just played <b>' + esc(prev.san) + '</b> (marked on the board). ' : '') + 'Find a ' + (p.gave ? 'safer' : 'better') + ' move than the one you played.';
 function renderPuzzles() {
   PUZZLES = buildPuzzles();
   const out = $('puzzleOut');
@@ -753,38 +763,43 @@ function renderPuzzles() {
     return;
   }
   if (!PUZZLES.some(inFilter)) pFilter = 'all';
+  if (!PUZZLES.some(inFilter)) pGave = !pGave;
+  const kind = PUZZLES.filter((x) => !!x.gave === pGave), gaveN = PUZZLES.filter((x) => x.gave).length;
   const list = PUZZLES.filter(inFilter), scrolled = out.querySelector('.chips') ? out.querySelector('.chips').scrollLeft : 0;
   if (pIndex >= list.length) pIndex = 0;
   const p = list[pIndex];
   const prev = moveBefore(p.id);
-  const n = (k) => PUZZLES.filter((x) => (k === 'other' ? !x.m.t : x.m.t === k)).length, chip = (k, inner, cls) => '<button type="button" class="chip' + (cls || '') + (pFilter === k ? ' on' : '') + '" data-chip="' + k + '" aria-pressed="' + (pFilter === k) + '">' + inner + '</button>', t = TARGETS[pFilter];
-  const chips = '<h2 id="targets">What did you miss?</h2><div class="chips">' + chip('all', '<span>All</span><span>' + PUZZLES.length + '</span>', ' all') + Object.entries(TARGETS).filter(([k]) => n(k)).map(([k, x]) => chip(k, '<span class="tno">' + x.no + '</span><span>' + x.name + '</span><span>' + n(k) + '</span>')).join('') + (n('other') ? chip('other', '<span>Other</span><span>' + n('other') + '</span>', ' all') : '') + '</div>' +
+  const n = (k) => kind.filter((x) => (k === 'other' ? !x.t : x.t === k)).length, chip = (k, inner, cls) => '<button type="button" class="chip' + (cls || '') + (pFilter === k ? ' on' : '') + '" data-chip="' + k + '" aria-pressed="' + (pFilter === k) + '">' + inner + '</button>', t = TARGETS[pFilter];
+  const chips = '<h2 id="targets">' + (pGave ? 'What did you give away?' : 'What did you miss?') + '</h2>' + (gaveN && gaveN < PUZZLES.length ? '<div class="seg" role="group" aria-label="Which puzzles">' + [[false, 'Missed'], [true, 'Gave away']].map(([k, name]) => '<button type="button" data-pgave="' + (k ? 1 : 0) + '" aria-pressed="' + (k === pGave) + '">' + name + ' · ' + (k ? gaveN : PUZZLES.length - gaveN) + '</button>').join('') + '</div>' : '') + '<div class="chips">' + chip('all', '<span>All</span><span>' + kind.length + '</span>', ' all') + Object.entries(TARGETS).filter(([k]) => n(k)).map(([k, x]) => chip(k, '<span class="tno">' + x.no + '</span><span>' + x.name + '</span><span>' + n(k) + '</span>')).join('') + (n('other') ? chip('other', '<span>Other</span><span>' + n('other') + '</span>', ' all') : '') + '</div>' +
     (t ? '<p class="aim">' + t.what + ' <b>Try this:</b> ' + t.tip + '</p>' : '');
   const row = (x) => '<button type="button" class="tgame" data-focus="' + esc(x.id) + '"><span>' + (SOLVED[x.id] ? '✓ ' : '') + day(x.g.date) + ' · against ' + esc(short(x.g)) + '</span><span class="note">move ' + (Math.floor(x.m.ply / 2) + 1) + ', you played <b>' + esc(x.m.san) + '</b></span></button>';
-  const solved = PUZZLES.filter((x) => SOLVED[x.id]).length;
+  const solved = kind.filter((x) => SOLVED[x.id]).length;
   out.innerHTML = chips + '<div class="puzzle"><div><div class="board" id="board"></div></div><div class="card">' +
     '<div class="row" style="justify-content:space-between"><h3 style="margin:0">Puzzle ' + (pIndex + 1) + ' of ' + list.length + '</h3>' +
     '</div>' +
     '<p style="margin:10px 0 4px"><span class="tag" style="margin:0">' + p.cat + '</span> ' + (SOLVED[p.id] ? '<span class="tag">solved</span>' : '') + '</p>' +
-    '<p><b>' + (p.g.color === 'white' ? 'White' : 'Black') + ' to move.</b> ' + (prev ? esc(p.g.opp) + ' just played <b>' + esc(prev.san) + '</b> (marked on the board). ' : '') + 'Find a better move than the one you played.</p>' +
+    '<p id="pAsk">' + (p.gave ? 'You played <b>' + esc(p.m.san) + '</b> (marked on the board). Now be the other player. <b>' + askOf(p.gave, 'they') + '</b>' : better(p, prev)) + '</p>' +
     '<p class="note">From your game vs ' + esc(p.g.opp) + ', ' + day(p.g.date) + ' (' + (SPEED[p.g.speed] || '') + ', move ' + (Math.floor(p.m.ply / 2) + 1) + '). You played <b>' + esc(p.m.san) + '</b>, which took your winning chances from ' + p.m.before + '% to ' + p.m.after + '%. <a href="' + esc(p.g.url) + '" target="_blank" rel="noopener">See the game</a></p>' +
     '<div class="verdict" id="verdict" aria-live="polite"></div>' +
     '<div class="row"><button class="btn ghost" type="button" id="pPrev">Previous</button><button class="btn ghost" type="button" id="pShow">Show answer</button><button class="btn" type="button" id="pNext">Next</button></div>' +
-    '<p class="note">Solved ' + solved + ' of ' + PUZZLES.length + '. Tap a piece, then where it should go.</p></div></div><details class="more"><summary>Choose by game (' + list.length + ')</summary>' + list.map(row).join('') + '</details>';
+    '<p class="note">Solved ' + solved + ' of ' + kind.length + '. Tap a piece, then where it should go.</p></div></div><details class="more"><summary>Choose by game (' + list.length + ')</summary>' + list.map(row).join('') + '</details>';
   if (scrolled) out.querySelector('.chips').scrollLeft = scrolled;
-  pState = { p, fen: p.m.fen, sel: null, targets: null, last: prev ? [prev.from, prev.to] : null, prev: prev ? [prev.from, prev.to] : null, hint: null, done: false };
+  const from = p.gave ? [p.m.played.slice(0, 2), p.m.played.slice(2, 4)] : prev ? [prev.from, prev.to] : null, goal = p.gave || p.m;
+  pState = { p, goal, fen: goal.fen, sel: null, targets: null, last: from, prev: from, before: prev, hint: null, done: false };
   drawPuzzle();
   for (const b of out.querySelectorAll('[data-chip]')) b.onclick = () => { pFilter = b.getAttribute('data-chip'); pIndex = 0; renderPuzzles(); };
+  for (const b of out.querySelectorAll('[data-pgave]')) b.onclick = () => { pGave = b.getAttribute('data-pgave') === '1'; pFilter = 'all'; pIndex = 0; renderPuzzles(); };
   for (const b of out.querySelectorAll('[data-focus]')) b.onclick = () => openPuzzle(b.getAttribute('data-focus'));
   $('pPrev').onclick = () => { pIndex = (pIndex - 1 + list.length) % list.length; renderPuzzles(); };
   $('pNext').onclick = () => { pIndex = (pIndex + 1) % list.length; renderPuzzles(); };
   $('pShow').onclick = () => {
-    const b = p.m.best, c = new Chess(p.m.fen);
+    if (pState.wait) return;
+    const goal = pState.goal, b = goal.best, c = new Chess(goal.fen);
     let san = b;
     try { san = c.move({ from: b.slice(0, 2), to: b.slice(2, 4), promotion: b[4] || 'q' }).san; } catch (e) { /* keep UCI */ }
-    pState.hint = [b.slice(0, 2), b.slice(2, 4)];
+    Object.assign(pState, { hint: [b.slice(0, 2), b.slice(2, 4)], fen: goal.fen, last: pState.prev, sel: null, targets: null });
     drawPuzzle();
-    say('The engine\'s move: ' + san, '');
+    say(goal.danger ? 'They would play ' + san + '. Try it on the board, then find a safer move.' : 'The engine\'s move: ' + san, '');
   };
 }
 function drawPuzzle() {
@@ -796,7 +811,7 @@ function drawPuzzle() {
 function say(text, cls) { const v = $('verdict'); v.textContent = text; v.className = 'verdict' + (cls ? ' ' + cls : ''); }
 // The opponent's move just before a mistake, with the position it was played in; id is "<game>:<ply>"
 function moveBefore(id, games = GAMES) {
-  const k = id.lastIndexOf(':'), g = games.find((x) => x.id === id.slice(0, k)), ply = +id.slice(k + 1);
+  const at = plyOf(id), g = at && games.find((x) => x.id === at.game), ply = at && at.ply;
   if (!g || !(ply > 0)) return null;
   const c = new Chess();
   try {
@@ -808,8 +823,15 @@ function moveBefore(id, games = GAMES) {
 // Another move can be just as good as the engine's: ask Stockfish about the position after it
 async function judge(m, color, fenAfter) {
   checker = checker || new Engine();
-  const end = endEval(fenAfter), r = end || await checker.evaluate(fenAfter, DEPTH), w = winPct(r.mate != null ? { mate: r.mate } : { cp: r.cp }, color === 'white' ? 'w' : 'b');
-  return { w, ok: w >= Math.min(m.before, 99) - 5 || (m.mateMissed && w === 100) };
+  const look = async (fen) => { const r = endEval(fen) || await checker.evaluate(fen, DEPTH); return r.mate != null ? { mate: r.mate } : { cp: r.cp }; };
+  const mine = color === 'white' ? 'w' : 'b', me = m.danger ? (mine === 'w' ? 'b' : 'w') : mine, r = await look(fenAfter), w = winPct(r, me);
+  if (!m.danger) return { w, ok: w >= Math.min(m.before, 99) - 5 || (m.mateMissed && w === 100) };
+  // What was given away has to be found: once a side is winning, any quiet move keeps its winning chances, so this one must
+  // be worth about as much as the best, to within a pawn, both looked at equally deep. close: good for them, but not the best
+  const c = new Chess(m.fen), worth = (e) => (me === 'w' ? 1 : -1) * (e.mate != null ? (e.mate > 0 ? 1e4 : -1e4) : e.cp);
+  c.move({ from: m.best.slice(0, 2), to: m.best.slice(2, 4), promotion: m.best[4] });
+  const less = worth(await look(c.fen())) - worth(r);
+  return { w, close: w >= 65 && less <= 300, ok: less <= 80 };
 }
 // What comes after a good move: the other side's best answer, and then the best move for this player again. Null if the
 // game is over by then, or only one move is possible, so there is nothing to find.
@@ -826,29 +848,30 @@ async function follow(color, fen) {
   return { fen: at, reply: { from: m.from, to: m.to, san: m.san }, best: n.best, before: Math.round(w), mateMissed: n.mate != null && w === 100 };
 }
 async function tapSquare(sq) {
-  const s = pState;
-  if (s.done) return;
-  const c = new Chess(s.fen);
+  const s = pState, g = s.goal;
+  if (s.done || s.wait) return;
+  const c = new Chess(s.fen), again = () => { s.wait = true; setTimeout(() => { if (pState === s && !s.done) { s.wait = false; s.fen = g.fen; s.last = s.prev; drawPuzzle(); } }, 1400); };
   if (s.sel && s.targets && s.targets[sq]) {
     const mv = s.targets[sq];
-    const promo = mv.promotion ? (s.p.m.best.slice(0, 4) === mv.from + mv.to && s.p.m.best[4] ? s.p.m.best[4] : 'q') : undefined;
+    const promo = mv.promotion ? (g.best.slice(0, 4) === mv.from + mv.to && g.best[4] ? g.best[4] : 'q') : undefined;
     const done = c.move({ from: mv.from, to: mv.to, promotion: promo });
     const uci = done.from + done.to + (done.promotion || '');
     const fenAfter = c.fen();
-    s.fen = fenAfter; s.sel = null; s.targets = null; s.last = [done.from, done.to];
+    s.fen = fenAfter; s.sel = null; s.targets = null; s.hint = null; s.last = [done.from, done.to];
     drawPuzzle();
-    if (uci === s.p.m.best) return solved('Correct! That\'s the engine\'s best move.');
-    if (uci === s.p.m.played) {   // the move from the game is the mistake itself
-      say('That\'s the move you played in the game. Look for something better.', 'no');
-      setTimeout(() => { if (!pState.done) { s.fen = s.p.m.fen; s.last = s.prev; drawPuzzle(); } }, 1400);
-      return;
+    if (uci === g.best) return g.danger ? seen(s, done) : solved('Correct! That\'s the engine\'s best move.');
+    if (uci === g.played) {   // the move from the game is the mistake itself
+      say('That\'s the move you played in the game. Look for something ' + (s.p.gave ? 'safer.' : 'better.'), 'no');
+      return again();
     }
     say('Checking…', '');
-    const { w, ok } = await judge(s.p.m, s.p.g.color, fenAfter);
-    if (ok) return solved('Correct! ' + done.san + ' is as good as the engine\'s move.');
-    say(done.san + ' isn\'t it: your winning chances would be ' + Math.round(w) + '%. Try again.', 'no');
-    setTimeout(() => { if (!pState.done) { s.fen = s.p.m.fen; s.last = s.prev; drawPuzzle(); } }, 1400);
-    return;
+    s.wait = true;
+    const { w, ok, close } = await judge(g, s.p.g.color, fenAfter);
+    if (pState !== s) return;   // another puzzle was opened meanwhile
+    s.wait = false;
+    if (ok) return g.danger ? seen(s, done) : solved('Correct! ' + done.san + ' is as good as the engine\'s move.');
+    say(g.danger ? done.san + (close ? ' is good for them, but they have something even better.' : ' isn\'t it. Try again.') : done.san + ' isn\'t it: your winning chances would be ' + Math.round(w) + '%. Try again.', 'no');
+    return again();
   }
   const p = c.get(sq);
   if (p && p.color === c.turn()) {
@@ -856,6 +879,20 @@ async function tapSquare(sq) {
     for (const m of c.moves({ square: sq, verbose: true })) s.targets[m.to] = m;
   } else { s.sel = null; s.targets = null; }
   drawPuzzle();
+}
+// What was given away has been found. Back to before the move, for a safer one
+function seen(s, done) {
+  const { p, before } = s, theirs = p.g.moves[p.m.ply + 1];
+  s.wait = true;
+  say('Yes! They could ' + trickOf(s.goal, done) + '.' + (!theirs ? '' : theirs === p.gave.san ? ' And in the game they did.' : ' In the game they missed it.'), 'ok');
+  setTimeout(() => {
+    if (pState !== s) return;
+    const from = before ? [before.from, before.to] : null;
+    Object.assign(s, { goal: p.m, fen: p.m.fen, last: from, prev: from, sel: null, targets: null, hint: null, wait: false });
+    $('pAsk').innerHTML = 'Now go back to before you played <b>' + esc(p.m.san) + '</b>. ' + better(p, before);
+    say('Step 2 of 2', '');
+    drawPuzzle();
+  }, 2600);
 }
 function solved(text) {
   pState.done = true;
@@ -1329,7 +1366,7 @@ if ($('tab-' + lastTab) && (lastTab !== 'laptop' || lab)) openTab(lastTab);
     else if (back.then && back.then.load) checkNew(false);
   } else autoCheck();
 })();
-window.chessCoachDebug = { review: () => review && review.state(), puzzles: () => PUZZLES.map((p) => ({ id: p.id, fen: p.m.fen, best: p.m.best, played: p.m.played, cat: p.cat })) };   // for the tests
+window.chessCoachDebug = { judge, review: () => review && review.state(), puzzles: () => PUZZLES.map((p) => ({ id: p.id, fen: p.m.fen, best: p.m.best, played: p.m.played, cat: p.cat, id2: p.g.id, gave: p.gave || null })), now: () => pState && { id: pState.p.id, goal: pState.goal, done: pState.done, wait: !!pState.wait } };   // for the tests
 // Li Chess can be installed as an app of its own (manifest.webmanifest). Where the browser
 // offers that, show a button; it stays hidden once installed, and in browsers that only install from their own menu.
 let installEvent = null;

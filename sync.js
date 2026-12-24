@@ -8,7 +8,7 @@ import { mergeHistory } from './history.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
-export const APP = 5;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away
+export const APP = 6;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */
@@ -27,6 +27,7 @@ function oneMonster(x, y) {
   const p = turn(x), q = turn(y), i = [0, 1, 2].find((k) => p[k] !== q[k]), t = i == null || p[i] > q[i] ? p : q;
   return { ...first(split(x), split(y)), stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15), ...(t[0] ? { seen: t[0], lvl: t[1], due: t[2] } : {}) };
 }
+const replies = (a) => (a.mistakes || []).filter((m) => m.r).length;
 const KNOWN = ['user', 'solved', 'analysis', 'monsters', 'trophies', 'guard', 'run', 'focus', 'gold'];
 const rest = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !KNOWN.includes(k)));   // from a newer version: kept, though not understood
 export const unknown = rest;
@@ -34,7 +35,7 @@ export const mergeProgress = (a, b) => ({
   ...union(rest(a), rest(b), first),
   user: later(a.user, b.user) || null,
   solved: union(a.solved, b.solved, (x, y) => Math.min(x, y)),
-  analysis: union(a.analysis, b.analysis, (x, y) => ((x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : first(x, y))),   // from the stronger check, then the newer way of labelling
+  analysis: union(a.analysis, b.analysis, (x, y) => ((x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : replies(x) !== replies(y) ? (replies(x) > replies(y) ? x : y) : first(x, y))),   // from the stronger check, then the newer way of labelling, then the fuller one
   monsters: union(a.monsters, b.monsters, oneMonster),
   trophies: union(a.trophies, b.trophies, first),
   guard: later(a.guard, b.guard) || null,
