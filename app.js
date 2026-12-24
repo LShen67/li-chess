@@ -222,10 +222,11 @@ function wdlRow(label, s, extra) {
 }
 const wdlHead = (first) => '<tr><th>' + first + '</th><th class="num">Games</th><th class="num">Won / drawn / lost</th><th class="num">Score</th></tr>';
 
-// One chart per account: every site, and every account on it, has a rating of its own, so they never share a line
+// One chart per site, for a player with one account there. With several, each holds only part of the story (and a rating of
+// its own), so there is no rating chart for that site: "Getting better?" covers all the games together.
 function ratingCharts(games) {
-  const sets = [...groupBy(games, (g) => g.src + '|' + String(g.me || '').toLowerCase())].map(([, list]) => list).sort((a, b) => b.length - a.length);
-  return sets.map((list) => { const { src, me } = list[0]; return ratingChart(list, src + (me && sets.filter((x) => x[0].src === src).length > 1 ? ' as ' + me : '')); }).join('');
+  const several = { 'Chess.com': accounts($('cc').value).length > 1, Lichess: accounts($('li').value).length > 1 };
+  return [...groupBy(games.filter((g) => !several[g.src]), (g) => g.src)].sort((a, b) => b[1].length - a[1].length).map(([src, list]) => ratingChart(list, src)).join('');
 }
 function ratingChart(games, site) {
   const bySpeed = groupBy(games, (g) => g.speed);
