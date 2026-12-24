@@ -384,7 +384,7 @@ function openPuzzle(id) {
   const at = PUZZLES.find((p) => p.id === id);
   pGave = !!(at && at.gave);
   pFilter = at && at.t ? at.t : 'all';
-  pIndex = Math.max(0, PUZZLES.filter(inFilter).findIndex((p) => p.id === id));
+  pNow = id;
   puzzlesOld = false;
   openTab('practise');
   renderPuzzles();
@@ -392,7 +392,7 @@ function openPuzzle(id) {
 }
 $('tab-report').addEventListener('click', (e) => {
   const fo = e.target.closest('[data-focus]'), hit = e.target.closest('.hit');
-  if (e.target.closest('[data-targets],[data-gave]')) { pGave = !!e.target.closest('[data-gave]'); pFilter = 'all'; pIndex = 0; puzzlesOld = true; openTab('practise'); window.scrollTo(0, 0); return; }
+  if (e.target.closest('[data-targets],[data-gave]')) { pGave = !!e.target.closest('[data-gave]'); pFilter = 'all'; pNow = null; puzzlesOld = true; openTab('practise'); window.scrollTo(0, 0); return; }
   const by = e.target.closest('[data-by]'), sp = e.target.closest('[data-span]');
   if (by) { store.set('trendBy', by.getAttribute('data-by')); drawLong(); return; }
   if (sp) { span = sp.getAttribute('data-span'); drawLong(); return; }
@@ -735,7 +735,9 @@ async function analyseRecent(next) {
 
 let pGave = false, pFilter = 'all';   // the chances missed, or those given away; and of them 'all', one of the seven targets, or 'other'
 const inFilter = (p) => !!p.gave === pGave && (pFilter === 'all' || (pFilter === 'other' ? !p.t : p.t === pFilter));
-let PUZZLES = [], pIndex = 0, pState = null, checker = null;
+// Solved puzzles are put away, on every device, unless they are asked for (pSolved). pNow: the one on show
+let PUZZLES = [], pNow = null, pSolved = false, pState = null, checker = null;
+const toDo = (p) => pSolved || !SOLVED[p.id];
 const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {}), TROPHIES = store.get('trophies', {});
 // Puzzles, monsters and the weekly target come from the latest fifty games; older games are for the statistics only
 const recentSince = () => wanted('m3').since;
@@ -775,37 +777,49 @@ function renderPuzzles() {
     out.innerHTML = '<p class="empty">' + (GAMES.some((g) => ANALYSIS[g.id]) ? 'No puzzles yet: the checked games had no clear missed chances.' : 'Puzzles from your own games appear here. Tap <b>Check new games</b> to find them.') + '</p>';
     return;
   }
-  if (!PUZZLES.some(inFilter)) pFilter = 'all';
-  if (!PUZZLES.some(inFilter)) pGave = !pGave;
-  const kind = PUZZLES.filter((x) => !!x.gave === pGave), gaveN = PUZZLES.filter((x) => x.gave).length;
-  const list = PUZZLES.filter(inFilter), scrolled = out.querySelector('.chips') ? out.querySelector('.chips').scrollLeft : 0;
-  if (pIndex >= list.length) pIndex = 0;
-  const p = list[pIndex];
-  const prev = moveBefore(p.id);
-  const n = (k) => kind.filter((x) => (k === 'other' ? !x.t : x.t === k)).length, chip = (k, inner, cls) => '<button type="button" class="chip' + (cls || '') + (pFilter === k ? ' on' : '') + '" data-chip="' + k + '" aria-pressed="' + (pFilter === k) + '">' + inner + '</button>', t = TARGETS[pFilter];
-  const chips = '<h2 id="targets">' + (pGave ? 'What did you give away?' : 'What did you miss?') + '</h2>' + (gaveN && gaveN < PUZZLES.length ? '<div class="seg" role="group" aria-label="Which puzzles">' + [[false, 'Missed'], [true, 'Gave away']].map(([k, name]) => '<button type="button" data-pgave="' + (k ? 1 : 0) + '" aria-pressed="' + (k === pGave) + '">' + name + ' · ' + (k ? gaveN : PUZZLES.length - gaveN) + '</button>').join('') + '</div>' : '') + '<div class="chips">' + chip('all', '<span>All</span><span>' + kind.length + '</span>', ' all') + Object.entries(TARGETS).filter(([k]) => n(k)).map(([k, x]) => chip(k, '<span class="tno">' + x.no + '</span><span>' + x.name + '</span><span>' + n(k) + '</span>')).join('') + (n('other') ? chip('other', '<span>Other</span><span>' + n('other') + '</span>', ' all') : '') + '</div>' +
+  const first = !pState, there = (id) => PUZZLES.find((x) => x.id === id);
+  if (!PUZZLES.some((x) => !!x.gave === pGave) || (first && !there(pNow) && !PUZZLES.some((x) => !!x.gave === pGave && toDo(x)) && PUZZLES.some(toDo))) pGave = !pGave;
+  if (!there(pNow) && !PUZZLES.some((x) => inFilter(x) && toDo(x))) pFilter = 'all';
+  const kind = PUZZLES.filter((x) => !!x.gave === pGave), left = kind.filter(toDo), order = kind.filter(inFilter), list = order.filter(toDo), gaveN = PUZZLES.filter((x) => x.gave && toDo(x)).length, both = kind.length < PUZZLES.length;
+  const scrolled = out.querySelector('.chips') ? out.querySelector('.chips').scrollLeft : 0, solved = kind.filter((x) => SOLVED[x.id]).length, p = order.find((x) => x.id === pNow) || list[0];
+  // From the one on show to the nearest that is still to do, round and round
+  const move = (by) => { const at = order.indexOf(p); for (let k = 1; k <= order.length; k++) { const x = order[(at + by * k + order.length * 2) % order.length]; if (x !== p && toDo(x)) { pNow = x.id; renderPuzzles(); return; } } pNow = null; renderPuzzles(); };
+  const n = (k) => left.filter((x) => (k === 'other' ? !x.t : x.t === k)).length, chip = (k, inner, cls) => '<button type="button" class="chip' + (cls || '') + (pFilter === k ? ' on' : '') + '" data-chip="' + k + '" aria-pressed="' + (pFilter === k) + '">' + inner + '</button>', t = TARGETS[pFilter];
+  const chips = '<h2 id="targets">' + (pGave ? 'What did you give away?' : 'What did you miss?') + '</h2>' + (both ? '<div class="seg" role="group" aria-label="Which puzzles">' + [[false, 'Missed'], [true, 'Gave away']].map(([k, name]) => '<button type="button" data-pgave="' + (k ? 1 : 0) + '" aria-pressed="' + (k === pGave) + '">' + name + ' · ' + (k ? gaveN : PUZZLES.filter(toDo).length - gaveN) + '</button>').join('') + '</div>' : '') + '<div class="chips">' + chip('all', '<span>All</span><span>' + left.length + '</span>', ' all') + Object.entries(TARGETS).filter(([k]) => n(k) || pFilter === k).map(([k, x]) => chip(k, '<span class="tno">' + x.no + '</span><span>' + x.name + '</span><span>' + n(k) + '</span>')).join('') + (n('other') ? chip('other', '<span>Other</span><span>' + n('other') + '</span>', ' all') : '') + '</div>' +
     (t ? '<p class="aim">' + t.what + ' <b>Try this:</b> ' + t.tip + '</p>' : '');
   const row = (x) => '<button type="button" class="tgame" data-focus="' + esc(x.id) + '"><span>' + (SOLVED[x.id] ? '✓ ' : '') + day(x.g.date) + ' · against ' + esc(short(x.g)) + '</span><span class="note">move ' + (Math.floor(x.m.ply / 2) + 1) + ', you played <b>' + esc(x.m.san) + '</b></span></button>';
-  const solved = kind.filter((x) => SOLVED[x.id]).length;
+  const put = solved ? '<button type="button" class="linky" id="pOld">' + (pSolved ? 'Hide the solved ones' : 'Show the ' + solved + ' solved') + '</button>' : '';
+  const wire = () => {
+    for (const b of out.querySelectorAll('[data-chip]')) b.onclick = () => { pFilter = b.getAttribute('data-chip'); pNow = null; renderPuzzles(); };
+    for (const b of out.querySelectorAll('[data-pgave]')) b.onclick = () => { pGave = b.getAttribute('data-pgave') === '1'; pFilter = 'all'; pNow = null; pState = pState || {}; renderPuzzles(); };
+    for (const b of out.querySelectorAll('[data-focus]')) b.onclick = () => openPuzzle(b.getAttribute('data-focus'));
+    if ($('pOld')) $('pOld').onclick = () => { pSolved = !pSolved; if (!pSolved) pNow = null; renderPuzzles(); };
+  };
+  if (!p) {   // nothing left here
+    pState = {}; pNow = null;
+    out.innerHTML = chips + '<div class="card"><h3 style="margin:0">All solved!</h3><p>' + (PUZZLES.some(toDo) ? 'Nothing left to do here. The other list still has some.' : 'You have solved every puzzle. New games bring new ones.') + '</p>' + put + '</div>';
+    wire();
+    return;
+  }
+  const prev = moveBefore(p.id);
+  pNow = p.id;
   out.innerHTML = chips + '<div class="puzzle"><div><div class="board" id="board"></div></div><div class="card">' +
-    '<div class="row" style="justify-content:space-between"><h3 style="margin:0">Puzzle ' + (pIndex + 1) + ' of ' + list.length + '</h3>' +
+    '<div class="row" style="justify-content:space-between"><h3 style="margin:0">' + (list.includes(p) ? 'Puzzle ' + (list.indexOf(p) + 1) + ' of ' + list.length : 'A puzzle you have solved') + '</h3>' +
     '</div>' +
     '<p style="margin:10px 0 4px"><span class="tag" style="margin:0">' + p.cat + '</span> ' + (SOLVED[p.id] ? '<span class="tag">solved</span>' : '') + '</p>' +
     '<p id="pAsk">' + (p.gave ? 'You played <b>' + esc(p.m.san) + '</b> (marked on the board). Now be the other player. <b>' + askOf(p.gave, 'they') + '</b>' : better(p, prev)) + '</p>' +
     '<p class="note">From your game vs ' + esc(p.g.opp) + ', ' + day(p.g.date) + ' (' + (SPEED[p.g.speed] || '') + ', move ' + (Math.floor(p.m.ply / 2) + 1) + '). You played <b>' + esc(p.m.san) + '</b>, which took your winning chances from ' + p.m.before + '% to ' + p.m.after + '%. <button type="button" class="linky" id="pGame">See it in the game</button></p>' +
     '<div class="verdict" id="verdict" aria-live="polite"></div>' +
     '<div class="row"><button class="btn ghost" type="button" id="pPrev">Previous</button><button class="btn ghost" type="button" id="pShow">Show answer</button><button class="btn" type="button" id="pNext">Next</button></div>' +
-    '<p class="note">Solved ' + solved + ' of ' + kind.length + '. Tap a piece, then where it should go.</p></div></div><details class="more"><summary>Choose by game (' + list.length + ')</summary>' + list.map(row).join('') + '</details>';
+    '<p class="note">Solved ' + solved + ' of ' + kind.length + '. ' + (put ? put + ' ' : '') + 'Tap a piece, then where it should go.</p></div></div><details class="more"><summary>Choose by game (' + list.length + ')</summary>' + list.map(row).join('') + '</details>';
   if (scrolled) out.querySelector('.chips').scrollLeft = scrolled;
   const from = p.gave ? [p.m.played.slice(0, 2), p.m.played.slice(2, 4)] : prev ? [prev.from, prev.to] : null, goal = p.gave || p.m;
   pState = { p, goal, fen: goal.fen, sel: null, targets: null, last: from, prev: from, before: prev, hint: null, done: false };
   drawPuzzle();
-  for (const b of out.querySelectorAll('[data-chip]')) b.onclick = () => { pFilter = b.getAttribute('data-chip'); pIndex = 0; renderPuzzles(); };
-  for (const b of out.querySelectorAll('[data-pgave]')) b.onclick = () => { pGave = b.getAttribute('data-pgave') === '1'; pFilter = 'all'; pIndex = 0; renderPuzzles(); };
-  for (const b of out.querySelectorAll('[data-focus]')) b.onclick = () => openPuzzle(b.getAttribute('data-focus'));
+  wire();
   $('pGame').onclick = () => seeGame(p.g, p.m.ply + (pState.goal.danger ? 1 : 0));   // the position on the board now
-  $('pPrev').onclick = () => { pIndex = (pIndex - 1 + list.length) % list.length; renderPuzzles(); };
-  $('pNext').onclick = () => { pIndex = (pIndex + 1) % list.length; renderPuzzles(); };
+  $('pPrev').onclick = () => move(-1);
+  $('pNext').onclick = () => move(1);
   $('pShow').onclick = () => {
     if (pState.wait) return;
     const goal = pState.goal, b = goal.best, c = new Chess(goal.fen);
@@ -935,7 +949,11 @@ try {
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }
-function showAll() { renderReport(GAMES); renderMistakes(); renderPuzzles(); if (review) review.fillPick(); if (hunt) hunt.draw(); }
+function showAll() {
+  renderReport(GAMES); renderMistakes();
+  if (pState && pState.p && GAMES.some((g) => g.id === pState.p.g.id) && $('tab-practise').classList.contains('on')) puzzlesOld = true; else renderPuzzles();   // never in the middle of a puzzle
+  if (review) review.fillPick(); if (hunt) hunt.draw();
+}
 // once games are loaded, the form folds to one line (it takes the whole screen on a phone)
 function showSetup(open, text) {
   $('setupCard').hidden = !open;

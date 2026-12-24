@@ -59,3 +59,5 @@ With two or more players, a report also shows its player side by side with the o
 In Review any other move can be tried by moving a piece (`play.js` moves them, `tryMove` in `review.js` judges them): a quick look, then a closer one, as in a smart review. What is tried lives in a copy of the game, never in the saved review.
 
 Games from a tournament (`src: 'Tournament'`) come from no account, so they are kept in a player's list whatever the sites send, by every device, and count as recent for a year.
+
+Solved puzzles are put away on every device (`toDo` in `app.js`), so Practise opens on the next one still to do; "Show the solved" brings them back. A sync that arrives in the middle of a puzzle never redraws it.
