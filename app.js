@@ -295,19 +295,19 @@ function renderReport(games) {
   el.innerHTML = h;
   drawRecent();
 }
-const short = (g) => String(g.opp).slice(0, 2) + ' (' + (g.oppRating || '?') + ')';   // two letters of the name are enough to tell games apart
+const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
 // The latest games, with how well the player did; those numbers come from the saved reviews
 async function drawRecent(known) {
   const all = known || (await idb.get('reviews')) || { order: [], items: {} }, el = $('recentGames');
   if (!el || !review) return;
   const when = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()] + (Date.now() - t < 330 * 864e5 ? '' : ' ' + String(d.getFullYear()).slice(2)); };
   const count = (n, kind) => (n ? '<span class="rv-k k-' + kind + '">' + n + '</span>' : '<span class="note">0</span>');
-  el.innerHTML = '<table class="recent"><tr><th>Date</th><th>Played</th><th>Against</th><th>Result</th><th class="num">Accuracy</th><th class="num" title="Brilliant moves"><span class="rv-k k-brilliant" role="img" aria-label="Brilliant moves">!!</span></th><th class="num" title="Blunders"><span class="rv-k k-blunder" role="img" aria-label="Blunders">??</span></th></tr>' +
+  el.innerHTML = '<table class="recent"><tr><th>Date</th><th>Played</th><th>Against</th><th>Result</th><th class="num">Accuracy</th><th class="num" title="Brilliant moves"><span class="rv-k k-brilliant" role="img" aria-label="Brilliant moves">!!</span></th><th class="num" title="Great moves"><span class="rv-k k-great" role="img" aria-label="Great moves">!</span></th><th class="num" title="Blunders"><span class="rv-k k-blunder" role="img" aria-label="Blunders">??</span></th></tr>' +
     GAMES.slice(0, 15).map((g, i) => {
       const id = review.savedId(all, g), t = id && all.items[id].tot && all.items[id].tot[g.color === 'white' ? 'w' : 'b'], link = (text) => '<button type="button" class="rg" data-game="' + i + '">' + text + '</button>';
       return '<tr><td>' + when(g.date) + '</td><td class="side"><img src="pieces/' + (g.color === 'white' ? 'w' : 'b') + 'K.svg" alt="" width="20" height="20">' + (g.color === 'white' ? 'White' : 'Black') + '</td><td>' + esc(short(g)) + '</td><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener" class="' + (g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : '') + '">' + { win: 'Won', loss: 'Lost', draw: 'Draw' }[g.result] + '</a></td>' +
-        (t ? '<td class="num">' + link(t.acc == null ? 'Open' : t.acc + '%') + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="3">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
-    }).join('') + '</table><p class="note"><b>!!</b> brilliant moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
+        (t ? '<td class="num">' + link(t.acc == null ? 'Open' : t.acc + '%') + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.great, 'great') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="4">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
+    }).join('') + '</table><p class="note"><b>!!</b> brilliant moves, <b>!</b> great moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
 }
 $('tab-report').addEventListener('click', (e) => {
   const b = e.target.closest('[data-game]'), g = b && GAMES[+b.getAttribute('data-game')];

@@ -292,20 +292,20 @@ export function initReview(api) {
 
   const bestAt = (r, i) => { const l = r.info[i] && r.info[i].lines[0]; return l && l.pv && l.pv.length ? sanLine(r.fens[i], l.pv, 1).replace(/^\d+(\.|…) /, '') : ''; };
   const tale = (r) => { try { return story(r, (i) => bestAt(r, i)); } catch (e) { return ''; } };   // the game in a sentence or two
-  // Each side's accuracy, brilliant moves and blunders, kept with the review for the list of recent games
+  // Each side's accuracy, brilliant and great moves and blunders, kept with the review for the list of recent games
   function totals(r) {
     const acc = r.ev.every(Boolean) ? accuracy(r.ev) : null, n = (side, kind) => r.cls.filter((c, i) => c && c.kind === kind && r.played[i].color === side).length;
-    const one = (side) => ({ acc: acc && acc[side] != null ? Math.round(acc[side]) : null, brilliant: n(side, 'brilliant'), blunder: n(side, 'blunder') });
+    const one = (side) => ({ acc: acc && acc[side] != null ? Math.round(acc[side]) : null, brilliant: n(side, 'brilliant'), great: n(side, 'great'), blunder: n(side, 'blunder') });
     return { w: one('w'), b: one('b') };
   }
   // Reviews saved before there were summaries and totals get theirs, quietly, once
   async function writeTales() {
-    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null || !all.items[id].tot) : [];
+    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null || !all.items[id].tot || all.items[id].tot.w.great == null) : [];
     if (!todo.length || batch || (R && !R.done)) return;
     const done = {};
     for (const id of todo) {
       const it = all.items[id], r = await prepare(it.moves, it.meta, it.clocks);
-      if (r.error) { done[id] = { sum: '', tot: { w: {}, b: {} } }; continue; }
+      if (r.error) { done[id] = { sum: '', tot: { w: { great: 0 }, b: { great: 0 } } }; continue; }
       r.ev = it.ev; r.info = it.info;
       for (let i = 0; i < r.played.length; i++) label(i, r);
       done[id] = { sum: it.sum == null ? tale(r) : it.sum, tot: totals(r) };
