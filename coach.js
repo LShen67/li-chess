@@ -5,8 +5,8 @@ import { TARGETS } from './targets.js';
 import { byTime, lately } from './history.js';
 
 const sum = (list, key) => list.reduce((o, a) => { for (const [k, n] of Object.entries(a[key])) o[k] = (o[k] || 0) + n; return o; }, {});
-export function tally(records) {   // see history.js
-  const plain = (list) => list.map((r) => ({ d: r.d, missed: r.m || {}, found: r.f || {}, own: r.o || {}, told: !!r.o })), games = plain(records).sort((a, b) => b.d - a.d), { ok, last, before } = lately(records);
+export function tally(records, want) {   // see history.js
+  const plain = (list) => list.map((r) => ({ d: r.d, missed: r.m || {}, found: r.f || {}, own: r.o || {}, told: !!r.o })), games = plain(records).sort((a, b) => b.d - a.d), { ok, last, before } = lately(records, want);
   const part = (list) => ({ n: list.length, missed: sum(list, 'missed'), found: sum(list, 'found'), own: sum(list, 'own'), told: list.filter((g) => g.told).length });
   return { games, all: part(games), ok, last: part(plain(last)), before: part(plain(before)) };
 }
@@ -17,9 +17,9 @@ const gives = (p) => (p.told ? Object.values(p.own).reduce((a, b) => a + b, 0) /
 // the move itself made.
 const KEY = '<dl class="ca-key">' + [['Found', 'You spotted it.'], ['Missed', 'It was there, but you didn\'t see it.'], ['Gave away', 'Your move left one for the other player.']].map(([w, says]) => '<dt>' + w + '</dt><dd>' + says + '</dd>').join('') + '</dl>';
 // The catch rate, for the player's own report: of the chances at each target that mattered, how many were taken
-// practise: how many of the chances given away are waiting as puzzles
-export function catchCard(records, since, span, practise) {
-  const old = records.some((r) => r.d < since), t = tally(old && span !== 'all' ? records.filter((r) => r.d >= since) : records), n = (o, k) => o[k] || 0, all = (p) => [p.missed, p.found].map((o) => Object.values(o).reduce((a, b) => a + b, 0)), [m, f] = all(t.all), late = tally(records), pc = (p) => (rate(...all(p)) == null ? null : rate(...all(p)) + '%'), apiece = (p) => (gives(p) == null ? null : gives(p).toFixed(1));
+// practise: how many of the chances given away are waiting as puzzles. want: 30 to compare thirty games, as the charts do
+export function catchCard(records, since, span, practise, want) {
+  const old = records.some((r) => r.d < since), t = tally(old && span !== 'all' ? records.filter((r) => r.d >= since) : records), n = (o, k) => o[k] || 0, all = (p) => [p.missed, p.found].map((o) => Object.values(o).reduce((a, b) => a + b, 0)), [m, f] = all(t.all), late = tally(records, want), pc = (p) => (rate(...all(p)) == null ? null : rate(...all(p)) + '%'), apiece = (p) => (gives(p) == null ? null : gives(p).toFixed(1));
   const given = Object.values(t.all.own).reduce((a, b) => a + b, 0), g = gives(t.all), often = g ? Math.round(1 / g) : 0;
   if (!(m + f + given)) return '';
   const words = (say) => (!late.ok || say(late.last) == null ? '' : 'Last ' + late.last.n + ' games: ' + say(late.last) + (say(late.before) == null ? '' : ', against ' + say(late.before) + ' in the ' + late.before.n + ' before') + '.');

@@ -357,9 +357,9 @@ function drawFocus() {
 let span = 'recent';
 function drawLong() {
   if (!$('catch')) return;
-  const all = Object.values(HISTORY);
-  $('catch').innerHTML = catchCard(all, recentSince(), span, buildPuzzles().filter((p) => p.gave && !SOLVED[p.id]).length);
-  $('trend').innerHTML = trendCard(all, store.get('trendBy', 'games'));
+  const all = Object.values(HISTORY), by = store.get('trendBy', 'games');
+  $('catch').innerHTML = catchCard(all, recentSince(), span, buildPuzzles().filter((p) => p.gave && !SOLVED[p.id]).length, by === 'games30' ? 30 : 20);
+  $('trend').innerHTML = trendCard(all, by);
 }
 function openCoach() {
   const me = people.list.find((p) => p.id === WHO), avg = document.querySelector('.avg .ac');

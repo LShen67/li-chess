@@ -15,10 +15,11 @@ export const stronger = (x, y) => (!x ? y : !y ? x : (x.by || 0) !== (y.by || 0)
 export function mergeHistory(a, b) { const out = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {})) out[k] = stronger(out[k], v); return out; }
 
 // Games are taken in twenties, as ten hold too few chances to say much; in tens or fives while there are only a few.
-export const setSize = (n) => (n >= 30 ? 20 : n > 10 ? 10 : 5);
+// want: 30 for thirties, once there are enough games for two sets worth comparing.
+export const setSize = (n, want) => (want === 30 && n >= 40 ? 30 : n >= 30 ? 20 : n > 10 ? 10 : 5);
 // The latest set against the one just before it: the same two the charts end with. Neither may have fewer than ten games.
-export function lately(records) {
-  const s = records.filter((r) => r.a != null).sort((a, b) => b.d - a.d), size = setSize(s.length), last = s.slice(0, size), before = s.slice(size, 2 * size), ok = last.length >= 10 && before.length >= 10;
+export function lately(records, want) {
+  const s = records.filter((r) => r.a != null).sort((a, b) => b.d - a.d), size = setSize(s.length, want), last = s.slice(0, size), before = s.slice(size, 2 * size), ok = last.length >= 10 && before.length >= 10;
   return { ok, last: ok ? last : [], before: ok ? before : [] };
 }
 // One point's worth of records, however they were put together

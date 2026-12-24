@@ -4,11 +4,11 @@ const DAY = 864e5, MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'
 const monday = (t) => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; };
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-// records: see history.js. In twenties counted back from the latest (in tens or fives while there are only a few). The first
+// records: see history.js. In twenties, or thirties, counted back from the latest (in tens or fives while there are only a few). The first
 // games, too few to fill a set, are a point of their own; one with fewer than ten games is drawn hollow. The latest twelve points.
-export function periods(records) {
-  const s = records.filter((r) => r.a != null).sort((a, b) => b.d - a.d), size = setSize(s.length), list = [], many = (n) => n + ' game' + (n === 1 ? '' : 's');
-  const day = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()]; };
+export function periods(records, want) {
+  const s = records.filter((r) => r.a != null).sort((a, b) => b.d - a.d), size = setSize(s.length, want), list = [], many = (n) => n + ' game' + (n === 1 ? '' : 's');
+  const day = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()] + (d.getFullYear() === new Date(s[0].d).getFullYear() ? '' : ' ' + d.getFullYear()); };
   for (let k = 0; k * size < s.length && k < 12; k++) {
     const all = s.slice(k * size, (k + 1) * size), n = all.length, part = n < size, from = day(all[n - 1].d), to = day(all[0].d);
     list.unshift({ ...point(all), few: n < 10, name: !k ? 'Latest' : part ? 'First ' + n : k * size + ' ago', full: !k ? 'Latest ' + many(n) : part ? 'First ' + many(n) : 'Games ' + (k * size + 1) + ' to ' + (k + 1) * size + ' back', dates: from === to ? to : from + ' to ' + to });
@@ -23,16 +23,16 @@ function compare(now, old, first, second) {
     (c == null ? '' : ' Catch rate: ' + Math.round(now.rate) + '%, ' + (Math.abs(c) < 5 ? 'about the same as before.' : (c > 0 ? '<b class="good">up' : '<b class="bad">down') + '</b> from ' + Math.round(old.rate) + '%.')) +
     (now.gives == null || old.gives == null ? '' : ' Gave away: ' + one(now.gives) + ' a game, ' + (level(now.gives, old.gives) ? 'about the same as before.' : (now.gives < old.gives ? '<b class="good">down' : '<b class="bad">up') + '</b> from ' + one(old.gives) + '.'));
 }
-export function trendWords(records) {
-  const { ok, last, before } = lately(records);
+export function trendWords(records, want) {
+  const { ok, last, before } = lately(records, want);
   return ok ? compare(point(last), point(before), 'Last ' + last.length + ' games', 'the ' + before.length + ' before') : '';
 }
-// records: every game analysed. by: 'games', 'month' or 'quarter'
+// records: every game analysed. by: 'games' (in twenties), 'games30', 'month' or 'quarter'
 export function trendCard(records, by) {
-  const sets = periods(records), timed = by === 'month' || by === 'quarter' ? byTime(records, by) : null, list = timed || sets.list, each = timed ? 'by ' + by : 'every ' + sets.size + ' games';
-  const choice = '<div class="seg" role="group" aria-label="Points">' + [['games', sets.size + ' games'], ['month', 'Month'], ['quarter', 'Quarter']].map(([k, name]) => '<button type="button" data-by="' + k + '" aria-pressed="' + (k === (timed ? by : 'games')) + '">' + name + '</button>').join('') + '</div>';
+  const plain = periods(records), more = periods(records, 30), thirty = more.size === 30, sets = by === 'games30' ? more : plain, timed = by === 'month' || by === 'quarter' ? byTime(records, by) : null, list = timed || sets.list, each = timed ? 'by ' + by : 'every ' + sets.size + ' games';
+  const choice = '<div class="seg" role="group" aria-label="Points">' + [['games', plain.size + ' games'], ...(thirty ? [['games30', '30 games']] : []), ['month', 'Month'], ['quarter', 'Quarter']].map(([k, name]) => '<button type="button" data-by="' + k + '" aria-pressed="' + (k === (timed ? by : by === 'games30' && thirty ? by : 'games')) + '">' + name + '</button>').join('') + '</div>';
   if (list.length < 2) return timed || sets.list.length ? '<h2>Getting better?</h2><div class="card trend">' + choice + '<p class="note">' + (timed ? 'Only one ' + by + ' so far. The Laptop tab can add older games.' : 'A few more reviewed games are needed.') + '</p></div>' : '';
-  const full = timed ? list.filter((p) => !p.few).slice(-2) : [], words = timed ? (full.length === 2 ? compare(full[1], full[0], full[1].full, full[0].full) : '') : trendWords(records);
+  const full = timed ? list.filter((p) => !p.few).slice(-2) : [], words = timed ? (full.length === 2 ? compare(full[1], full[0], full[1].full, full[0].full) : '') : trendWords(records, by === 'games30' ? 30 : 20);
   const W = 340, L = 36, R = 46, IN = 14, n = list.length, step = (W - L - R - IN) / (n - 1), x = (i) => L + IN + step * i, every = Math.ceil(n / 5), last = list[n - 1];
   const names = (y) => list.map((p, i) => ((n - 1 - i) % every ? '' : '<text x="' + x(i).toFixed(1) + '" y="' + y + '" text-anchor="middle">' + p.name + '</text>')).join('');
   const grid = (vals, y, unit) => vals.map((v) => '<line class="gr" x1="' + L + '" x2="' + (W - R + 8) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 5) + '" y="' + (y(v) + 3.5) + '" text-anchor="end">' + v + unit + '</text>').join('');
