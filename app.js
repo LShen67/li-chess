@@ -4,7 +4,7 @@ import { Chess } from './vendor/chess.js';
 import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initHunt } from './hunt.js';
 import { trendCard, pickFocus, weekOf } from './trends.js';
-import { coachPage } from './coach.js';
+import { coachPage, catchCard } from './coach.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
 import { TARGETS, VERSION, targetOf } from './targets.js';
 import { strength } from './pace.js';
@@ -303,7 +303,7 @@ function renderReport(games) {
     (withClock.length ? '<p class="note">Short of time (under 10% of your clock) in ' + lt.length + ' of ' + withClock.length + ' timed games; you scored ' + pct(tally(lt).score) + ' in those.</p>' : '') + '</div>';
   h += ratingCharts(games) + '</div>';
   const open = !!el.querySelector('.more[open]');
-  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="trend"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
+  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
   reviewsChanged();
 }
 const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
@@ -592,6 +592,7 @@ async function reviewsChanged(known) {
   }
   taking = null;
   drawFocus();
+  if ($('catch')) $('catch').innerHTML = catchCard(ANALYSIS);
 }
 
 /* ---------------- Phone power ---------------- */
