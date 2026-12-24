@@ -4,6 +4,7 @@
 // used at once, or offline, and nobody's progress is overwritten.
 import { strength, KEEP } from './pace.js';
 import { mergeRun } from './limit.js';
+import { mergeHistory } from './history.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
@@ -156,7 +157,7 @@ export function initSync(api) {
     }, (a, b) => (who = mergePeople(a, b)), api.setPeople, () => false);
     st.joined = true; keep();
     if (api.moved()) return 'moved';   // the player on screen was replaced or removed: the page reopens
-    const kinds = [['progress', mergeProgress, gatherProgress, api.progress, api.setProgress, (x) => !x.user && !Object.keys(x.monsters).length && !Object.keys(x.analysis).length], ['games', mergeGames, gatherGames, api.games, api.setGames, (x) => !x], ['reviews', mergeReviews, mergeReviews, api.reviews, api.setReviews, (x) => !x.order.length]];
+    const kinds = [['progress', mergeProgress, gatherProgress, api.progress, api.setProgress, (x) => !x.user && !Object.keys(x.monsters).length && !Object.keys(x.analysis).length], ['games', mergeGames, gatherGames, api.games, api.setGames, (x) => !x], ['reviews', mergeReviews, mergeReviews, api.reviews, api.setReviews, (x) => !x.order.length], ['history', mergeHistory, mergeHistory, api.history, api.setHistory, (x) => !Object.keys(x).length]];
     for (const { id, sid } of api.everyone()) for (const [kind, merge, gather, read, write, empty] of kinds) {
       // What was saved under this person's other ids comes along too, and reviews from before they were split by month. Once
       // it is all safely under its proper name, it is tidied away.

@@ -22,7 +22,7 @@ export function initHunt(api) {
   // Every mistake worth hunting: a clearly better move was there, and the game wasn't already lost
   function all(from = source()) {
     const list = [];
-    for (const g of from.games) for (const m of (from.analysis[g.id] || { mistakes: [] }).mistakes) {
+    for (const g of api.recent(from.games)) for (const m of (from.analysis[g.id] || { mistakes: [] }).mistakes) {
       if (!m.best || m.best === m.played || !(m.mateMissed || (m.kind !== 'inaccuracy' && m.before >= 35))) continue;
       list.push({ id: g.id + ':' + m.ply, size: m.mateMissed ? 'legend' : m.kind === 'blunder' ? 'big' : 'small', piece: m.piece, fen: m.fen, best: m.best, played: m.played, san: m.san, before: m.before, mateMissed: m.mateMissed, ...(from.name ? { whose: from.name } : {}), t: m.t || null, color: g.color, opp: g.opp, date: g.date, lost: g.result === 'loss', move: Math.floor(m.ply / 2) + 1 });
     }

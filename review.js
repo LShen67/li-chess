@@ -782,6 +782,6 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' as ' + g.color + ' v ' + esc(api.short(g)) + ' · ' + esc(g.opening) + '</option>').join('');
   }
   recent().then(() => setTimeout(writeTales, 1500));
-  const kit = { prepare, argsOf, label, item, keep, idOf, finder, endEval, pace };   // for the laptop analysis (lab.js)
+  const kit = { prepare, argsOf, label, item, keep, idOf, finder, endEval, pace, turningPoints };   // for the laptop analysis (lab.js)
   return { kit, fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

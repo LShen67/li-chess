@@ -1,45 +1,53 @@
 // How the reviewed games are going over time, and the one thing worth working on this week.
+import { point, byTime } from './history.js';
 const DAY = 864e5, MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monday = (t) => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; };
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-// games: [{ date, acc, blunder }], in tens counted back from the latest (in fives while there are only ten or fewer). The
-// first few games, too few to make a ten, are a point of their own, drawn hollow. The latest twelve points.
-export function periods(games) {
-  const s = games.slice().sort((a, b) => b.date - a.date), size = s.length > 10 ? 10 : 5, list = [], many = (n) => n + ' game' + (n === 1 ? '' : 's');
+// records: see history.js. In tens counted back from the latest (in fives while there are only ten or fewer). The first few
+// games, too few to make a ten, are a point of their own, drawn hollow. The latest twelve points.
+export function periods(records) {
+  const s = records.filter((r) => r.a != null).sort((a, b) => b.d - a.d), size = s.length > 10 ? 10 : 5, list = [], many = (n) => n + ' game' + (n === 1 ? '' : 's');
   const day = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()]; };
   for (let k = 0; k * size < s.length && k < 12; k++) {
-    const all = s.slice(k * size, (k + 1) * size), n = all.length, few = n < size, from = day(all[n - 1].date), to = day(all[0].date);
-    list.unshift({ n, few, name: !k ? 'Latest' : few ? 'First ' + n : k * size + ' ago', full: !k ? 'Latest ' + many(n) : few ? 'First ' + many(n) : 'Games ' + (k * size + 1) + ' to ' + (k + 1) * size + ' back', dates: from === to ? to : from + ' to ' + to, acc: mean(all.map((g) => g.acc)), blunder: mean(all.map((g) => g.blunder)) });
+    const all = s.slice(k * size, (k + 1) * size), n = all.length, few = n < size, from = day(all[n - 1].d), to = day(all[0].d);
+    list.unshift({ ...point(all), few, name: !k ? 'Latest' : few ? 'First ' + n : k * size + ' ago', full: !k ? 'Latest ' + many(n) : few ? 'First ' + many(n) : 'Games ' + (k * size + 1) + ' to ' + (k + 1) * size + ' back', dates: from === to ? to : from + ' to ' + to });
   }
   return { size, list };
 }
 // The latest games against the ones just before them, in words
-export function trendWords(games) {
-  const s = games.slice().sort((a, b) => b.date - a.date), k = Math.min(10, Math.floor(s.length / 2));
-  if (k < 3) return '';
-  const now = s.slice(0, k), old = s.slice(k, 2 * k), a = Math.round(mean(now.map((g) => g.acc)) - mean(old.map((g) => g.acc))), x = mean(now.map((g) => g.blunder)), y = mean(old.map((g) => g.blunder)), one = (v) => v.toFixed(1);
-  return 'Last ' + k + ' games against the ' + k + ' before: accuracy is ' + (Math.abs(a) < 2 ? 'about the same' : (a > 0 ? '<b class="good">up ' : '<b class="bad">down ') + Math.abs(a) + ' points</b>') +
-    ', and blunders ' + (Math.abs(x - y) < 0.2 ? 'are about the same, at ' + one(x) + ' a game' : (x < y ? 'are <b class="good">down' : 'are <b class="bad">up') + '</b> from ' + one(y) + ' to ' + one(x) + ' a game') + '.';
+function compare(now, old, first, second) {
+  const a = Math.round(now.acc - old.acc), x = now.blunder, y = old.blunder, one = (v) => v.toFixed(1), c = now.chances >= 5 && old.chances >= 5 ? Math.round(now.rate - old.rate) : null;
+  return first + ' against ' + second + ': accuracy is ' + (Math.abs(a) < 2 ? 'about the same' : (a > 0 ? '<b class="good">up ' : '<b class="bad">down ') + Math.abs(a) + ' points</b>') +
+    ', and blunders ' + (Math.abs(x - y) < 0.2 ? 'are about the same, at ' + one(x) + ' a game' : (x < y ? 'are <b class="good">down' : 'are <b class="bad">up') + '</b> from ' + one(y) + ' to ' + one(x) + ' a game') + '.' +
+    (c == null ? '' : ' Catch rate: ' + Math.round(now.rate) + '%, ' + (Math.abs(c) < 5 ? 'about the same as before.' : (c > 0 ? '<b class="good">up' : '<b class="bad">down') + '</b> from ' + Math.round(old.rate) + '%.'));
 }
-export function trendCard(games) {
-  const { size, list } = periods(games);
-  if (list.length < 2) return '';
-  const W = 340, L = 36, R = 46, IN = 14, n = list.length, step = (W - L - R - IN) / (n - 1), x = (i) => L + IN + step * i, every = Math.ceil(n / 5);
+export function trendWords(records) {
+  const s = records.filter((r) => r.a != null).sort((a, b) => b.d - a.d), k = Math.min(10, Math.floor(s.length / 2));
+  return k < 3 ? '' : compare(point(s.slice(0, k)), point(s.slice(k, 2 * k)), 'Last ' + k + ' games', 'the ' + k + ' before');
+}
+// recent: the records of the games in the lists. all: every record. by: 'tens', 'month' or 'quarter'
+export function trendCard(recent, all, by) {
+  const tens = periods(recent), timed = by === 'tens' ? null : byTime(all, by), list = timed || tens.list, each = timed ? 'by ' + by : 'every ' + tens.size + ' games';
+  const choice = '<div class="seg" role="group" aria-label="Points">' + [['tens', '10 games'], ['month', 'Month'], ['quarter', 'Quarter']].map(([k, name]) => '<button type="button" data-by="' + k + '" aria-pressed="' + (k === by) + '">' + name + '</button>').join('') + '</div>';
+  if (list.length < 2) return timed || tens.list.length ? '<h2>Getting better?</h2><div class="card trend">' + choice + '<p class="note">' + (timed ? 'Only one ' + by + ' so far. The Laptop tab can add older games.' : 'A few more reviewed games are needed.') + '</p></div>' : '';
+  const full = timed ? list.filter((p) => !p.few).slice(-2) : [], words = timed ? (full.length === 2 ? compare(full[1], full[0], full[1].full, full[0].full) : '') : trendWords(recent);
+  const W = 340, L = 36, R = 46, IN = 14, n = list.length, step = (W - L - R - IN) / (n - 1), x = (i) => L + IN + step * i, every = Math.ceil(n / 5), last = list[n - 1];
   const names = (y) => list.map((p, i) => ((n - 1 - i) % every ? '' : '<text x="' + x(i).toFixed(1) + '" y="' + y + '" text-anchor="middle">' + p.name + '</text>')).join('');
-  const lo = Math.max(0, Math.floor((Math.min(...list.map((p) => p.acc)) - 3) / 10) * 10), ya = (v) => 12 + 86 * (100 - v) / (100 - lo), last = list[n - 1];
   const grid = (vals, y, unit) => vals.map((v) => '<line class="gr" x1="' + L + '" x2="' + (W - R + 8) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 5) + '" y="' + (y(v) + 3.5) + '" text-anchor="end">' + v + unit + '</text>').join('');
-  const top = Math.max(1, Math.ceil(Math.max(...list.map((p) => p.blunder)))), yb = (v) => 10 + 56 * (1 - v / top), w = Math.min(20, step * 0.6);
   const hit = (h) => list.map((p, i) => '<rect class="hit" data-i="' + i + '" x="' + (x(i) - Math.max(step, 24) / 2).toFixed(1) + '" y="0" width="' + Math.max(step, 24).toFixed(1) + '" height="' + h + '"/>').join('');
+  const figure = (title, h, body) => '<figure><figcaption>' + title + ', ' + each + '</figcaption><svg viewBox="0 0 ' + W + ' ' + h + '" role="img" aria-label="' + title + ', ' + each + '">' + body + names(h - 4) + hit(h) + '</svg></figure>';
+  const line = (title, key, lo) => {   // a percentage over time; a point without a value is left out
+    const y = (v) => 12 + 86 * (100 - v) / (100 - lo), on = list.map((p, i) => ({ p, i })).filter(({ p }) => p[key] != null), end = on[on.length - 1];
+    return figure(title, 118, grid([lo, Math.round((lo + 100) / 2), 100], y, '%') + '<path class="tl" d="' + on.map(({ p, i }, k) => (k ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p[key]).toFixed(1)).join('') + '"/>' + on.map(({ p, i }) => '<circle class="td' + (p.few || (key === 'rate' && p.chances < 5) ? ' few' : '') + '" cx="' + x(i).toFixed(1) + '" cy="' + y(p[key]).toFixed(1) + '" r="4"/>').join('') + '<text class="v" x="' + (x(end.i) + 8) + '" y="' + (y(end.p[key]) + 4).toFixed(1) + '">' + Math.round(end.p[key]) + '%</text>');
+  };
+  const top = Math.max(1, Math.ceil(Math.max(...list.map((p) => p.blunder)))), yb = (v) => 10 + 56 * (1 - v / top), w = Math.min(20, step * 0.6);
   const bar = (p, i) => { const y = yb(p.blunder), h = yb(0) - y, r = Math.min(4, h); return h < 0.5 ? '' : '<path class="br' + (p.few ? ' few' : '') + '" d="M' + (x(i) - w / 2).toFixed(1) + ' ' + yb(0) + 'v' + -(h - r).toFixed(1) + 'q0 ' + -r + ' ' + r + ' ' + -r + 'h' + (w - 2 * r).toFixed(1) + 'q' + r + ' 0 ' + r + ' ' + r + 'v' + (h - r).toFixed(1) + 'z"/>'; };
-  const tip = (p) => p.full + ' (' + p.dates + '): ' + Math.round(p.acc) + '% accuracy, ' + p.blunder.toFixed(1) + ' blunders a game', words = trendWords(games);
-  return '<h2>Getting better?</h2><div class="card trend" data-tips="' + list.map(tip).join('|') + '">' + (words ? '<p class="tr-say">' + words + '</p>' : '') +
-    '<div class="tr-two"><figure><figcaption>Accuracy, every ' + size + ' games</figcaption><svg viewBox="0 0 ' + W + ' 118" role="img" aria-label="Average accuracy, every ' + size + ' games">' + grid([lo, Math.round((lo + 100) / 2), 100], ya, '%') +
-    '<path class="tl" d="' + list.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + ya(p.acc).toFixed(1)).join('') + '"/>' + list.map((p, i) => '<circle class="td' + (p.few ? ' few' : '') + '" cx="' + x(i).toFixed(1) + '" cy="' + ya(p.acc).toFixed(1) + '" r="4"/>').join('') +
-    '<text class="v" x="' + (x(n - 1) + 8) + '" y="' + (ya(last.acc) + 4).toFixed(1) + '">' + Math.round(last.acc) + '%</text>' + names(114) + hit(118) + '</svg></figure>' +
-    '<figure><figcaption>Blunders a game, every ' + size + ' games</figcaption><svg viewBox="0 0 ' + W + ' 86" role="img" aria-label="Blunders a game, every ' + size + ' games">' + grid([0, top], yb, '') + list.map(bar).join('') +
-    '<text class="v" x="' + (x(n - 1) + w / 2 + 4) + '" y="' + (yb(last.blunder) + 4).toFixed(1) + '">' + last.blunder.toFixed(1) + '</text>' + names(82) + hit(86) + '</svg></figure></div><p class="note tr-tip" aria-live="polite">Tap a point to see its numbers. Reviewed games only.' + (list[0].few ? ' The hollow one is your first ' + list[0].n + ', so it says less than the others.' : '') + '</p>' +
-    '<details><summary>Show as a table</summary><table><tr><th>Games</th><th class="num">Accuracy</th><th class="num">Blunders a game</th></tr>' + list.slice().reverse().map((p) => '<tr><td>' + p.full + '<br><span class="note">' + p.dates + '</span></td><td class="num">' + Math.round(p.acc) + '%</td><td class="num">' + p.blunder.toFixed(1) + '</td></tr>').join('') + '</table></details></div>';
+  const rate = (p) => (p.rate == null ? '–' : Math.round(p.rate) + '%'), tip = (p) => p.full + ' (' + p.dates + '): ' + Math.round(p.acc) + '% accuracy, ' + p.blunder.toFixed(1) + ' blunders a game' + (p.rate == null ? '' : ', catch rate ' + rate(p) + ' (' + p.caught + ' of ' + p.chances + ')'), hollow = list.some((p) => p.few || p.chances < 5);
+  return '<h2>Getting better?</h2><div class="card trend" data-tips="' + list.map(tip).join('|') + '">' + choice + (words ? '<p class="tr-say">' + words + '</p>' : '') + '<div class="tr-two">' +
+    line('Accuracy', 'acc', Math.max(0, Math.floor((Math.min(...list.map((p) => p.acc)) - 3) / 10) * 10)) + figure('Blunders a game', 86, grid([0, top], yb, '') + list.map(bar).join('') + '<text class="v" x="' + (x(n - 1) + w / 2 + 4) + '" y="' + (yb(last.blunder) + 4).toFixed(1) + '">' + last.blunder.toFixed(1) + '</text>') +
+    (list.filter((p) => p.rate != null).length > 1 ? line('Catch rate', 'rate', 0) : '') + '</div><p class="note tr-tip" aria-live="polite">Tap a point to see its numbers.' + (hollow ? ' Hollow ones rest on only a few games or chances, so they say less.' : '') + '</p>' +
+    '<details><summary>Show as a table</summary><table><tr><th>' + (timed ? by[0].toUpperCase() + by.slice(1) : 'Games') + '</th><th class="num">Accuracy</th><th class="num">Blunders a game</th><th class="num">Catch rate</th></tr>' + list.slice().reverse().map((p) => '<tr><td>' + p.full + '<br><span class="note">' + p.dates + '</span></td><td class="num">' + Math.round(p.acc) + '%</td><td class="num">' + p.blunder.toFixed(1) + '</td><td class="num">' + rate(p) + '</td></tr>').join('') + '</table></details></div>';
 }
 
 /* ----- one thing to work on ----- */

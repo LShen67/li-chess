@@ -93,6 +93,7 @@
   @media (max-width: 480px) { .co-t { font-size: 13px; } .co-t th { font-size: 11px; } .co-t th, .co-t td { padding: 6px 3px; } }
   @media print { @page { margin: 14mm; } body { background: #fff !important; } .co-act { display: none !important; } #coach { max-width: none !important; } .co-b { grid-template-columns: repeat(3, 1fr); } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
   .ca-r { display: grid; grid-template-columns: 24px minmax(0, 1.2fr) minmax(50px, 1fr) 50px; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); } .ca-n .note { display: block; margin: 1px 0 0; } .ca-b { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; } .ca-b i { display: block; height: 100%; border-radius: 5px; background: var(--accent); } .ca-p { text-align: right; font-variant-numeric: tabular-nums; } .ca-r.none { opacity: .55; }
+  .seg { display: inline-flex; gap: 3px; margin: 0 0 12px; padding: 3px; border-radius: 12px; background: var(--bg); } .seg button { border: 0; border-radius: 9px; min-height: 38px; padding: 0 14px; background: none; color: var(--soft); font: 600 14px/1 "Inter", system-ui, sans-serif; } .seg button[aria-pressed=true] { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
   .avg { margin: 0 0 10px; font-weight: 600; } .bands { display: flex; flex-wrap: wrap; gap: 5px; margin: 12px 0 0; } .bands .ac { font-size: 12px; font-weight: 600; }
   /* every heading sorts: a faint arrow says so, and the one in use has a solid one. The tap area is bigger than it looks */
   .so { position: relative; border: 0; background: none; padding: 10px 0 15px; font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; } th[aria-sort=ascending] .so, th[aria-sort=descending] .so { color: var(--accent); }
@@ -229,7 +230,7 @@
 
   <section class="tab on" id="tab-report"><p class="empty">Tap the settings button at the top right, enter a Chess.com or Lichess username, and tap <b>Load my games</b>.</p></section>
 
-  <section class="tab" id="tab-laptop"><div id="labOut"></div></section>
+  <section class="tab" id="tab-laptop"><div id="labOut"></div><div id="labBg"></div></section>
 
   <section class="tab" id="tab-hunt"><div id="huntOut"></div></section>
 

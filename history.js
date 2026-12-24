@@ -1,0 +1,26 @@
+// The long view: one small record for every game ever analysed, kept when the game itself is long gone from the lists, for the
+// monthly and quarterly statistics. A record: { d: date, by: strength of the analysis, a: accuracy, x: blunders, b: brilliant,
+// g: great, c: colour, r: result, m: { target: missed }, f: { target: found } }
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, total = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
+
+export function recordOf(g, item, a) {   // item: its review; a: its mistakes and what was found (app.js)
+  const t = item.tot[g.color === 'white' ? 'w' : 'b'], m = {};
+  for (const x of a.mistakes) if (x.t && (x.mateMissed || x.before >= 35)) m[x.t] = (m[x.t] || 0) + 1;
+  return { d: g.date, by: a.by, v: a.v, a: t.acc, x: t.blunder, b: t.brilliant, g: t.great, c: g.color[0], r: g.result[0], m, f: a.f || {} };
+}
+const flat = (o) => JSON.stringify(Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' ? Object.entries(v).sort() : v]).sort());
+export const stronger = (x, y) => (!x ? y : !y ? x : (x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : flat(x) >= flat(y) ? x : y);
+export function mergeHistory(a, b) { const out = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {})) out[k] = stronger(out[k], v); return out; }
+
+// One point's worth of records, however they were put together
+export function point(records) {
+  const rated = records.filter((r) => r.a != null), m = records.reduce((n, r) => n + total(r.m), 0), f = records.reduce((n, r) => n + total(r.f), 0);
+  return { n: records.length, acc: rated.length ? mean(rated.map((r) => r.a)) : null, blunder: mean(records.map((r) => r.x || 0)), chances: m + f, caught: f, rate: m + f ? 100 * f / (m + f) : null };
+}
+// By calendar month or quarter, the latest twelve; one with fewer than five games is marked, as it says less
+export function byTime(records, unit) {
+  const sets = new Map();
+  for (const r of records) { const d = new Date(r.d), q = unit === 'quarter' ? Math.floor(d.getMonth() / 3) : d.getMonth(), k = d.getFullYear() * 12 + q; if (!sets.has(k)) sets.set(k, { y: d.getFullYear(), q, all: [] }); sets.get(k).all.push(r); }
+  return [...sets.entries()].sort((a, b) => a[0] - b[0]).slice(-12).map(([, s]) => { const y = String(s.y).slice(2), p = point(s.all); return { ...p, few: p.n < 5, name: unit === 'quarter' ? 'Q' + (s.q + 1) + ' ' + y : MON[s.q] + (s.q === 0 ? ' ' + y : ''), full: unit === 'quarter' ? MON[s.q * 3] + ' to ' + MON[s.q * 3 + 2] + ' ' + s.y : MON[s.q] + ' ' + s.y, dates: p.n + ' game' + (p.n === 1 ? '' : 's') }; }).filter((p) => p.acc != null);
+}
