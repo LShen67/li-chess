@@ -322,21 +322,25 @@ function trendTip(hit) {   // a point on either chart: say its numbers, and mark
 }
 $('tab-report').addEventListener('mouseover', (e) => { const h = e.target.closest('.hit'); if (h) trendTip(h); });
 // The latest games, with how well the player did; those numbers come from the saved reviews
-const recent = { by: 'date', dir: -1, show: 15 };
+const recent = { by: 'date', dir: -1, show: 15, from: 'all' };   // from: 'all', 'online' or 'played' (at a tournament)
 async function drawRecent(known) {
   const all = known || (await idb.get('reviews')) || { order: [], items: {} }, el = $('recentGames');
   if (!el || !review) return;
   const when = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()] + (Date.now() - t < 330 * 864e5 ? '' : ' ' + String(d.getFullYear()).slice(2)); };
+  const tour = GAMES.filter(played).length;
+  if (!tour) recent.from = 'all';
+  const inList = (g) => recent.from === 'all' || played(g) === (recent.from === 'played');
   const find = review.finder(all), sideOf = (g) => (g.color === 'white' ? 'w' : 'b');
   const count = (n, kind) => (n ? '<span class="rv-k k-' + kind + '">' + n + '</span>' : '<span class="note">0</span>');
-  const tint = (a, quick) => '<span class="ac ac-' + accBand(a) + '"' + (quick ? ' title="Quick check only"' : '') + '>' + (quick ? '<i role="img" aria-label="Quick check only: ">⚡</i>' : '') + a + '%</span>', quick = review.quickOnes(all).length, time = quick ? review.upgradeTime(quick) : '', mine = GAMES.map((g) => { const id = find(g), t = id && all.items[id].tot && all.items[id].tot[sideOf(g)]; return t ? t.acc : null; }).filter((x) => x != null);
+  const tint = (a, quick) => '<span class="ac ac-' + accBand(a) + '"' + (quick ? ' title="Quick check only"' : '') + '>' + (quick ? '<i role="img" aria-label="Quick check only: ">⚡</i>' : '') + a + '%</span>', quick = review.quickOnes(all).length, time = quick ? review.upgradeTime(quick) : '', mine = GAMES.filter(inList).map((g) => { const id = find(g), t = id && all.items[id].tot && all.items[id].tot[sideOf(g)]; return t ? t.acc : null; }).filter((x) => x != null);
   const avg = mine.length ? Math.round(mine.reduce((a, b) => a + b, 0) / mine.length) : 0;
   // Sorted by whichever heading was tapped; games that have no such number yet always come last, and ties are newest first
   const stat = (g) => { const id = find(g); return (id && all.items[id].tot && all.items[id].tot[sideOf(g)]) || {}; };
   const value = { date: (g) => g.date, side: (g) => (g.color === 'white' ? 1 : 0), opp: (g) => g.oppRating, result: (g) => ({ win: 2, draw: 1, loss: 0 }[g.result]), acc: (g) => stat(g).acc, brilliant: (g) => stat(g).brilliant, great: (g) => stat(g).great, blunder: (g) => stat(g).blunder }[recent.by];
-  const rows = GAMES.map((g, i) => ({ g, i, v: value(g) })).sort((a, b) => (a.v == null) - (b.v == null) || (a.v == null ? 0 : (a.v - b.v) * recent.dir) || b.g.date - a.g.date);
+  const rows = GAMES.map((g, i) => ({ g, i, v: value(g) })).filter((x) => inList(x.g)).sort((a, b) => (a.v == null) - (b.v == null) || (a.v == null ? 0 : (a.v - b.v) * recent.dir) || b.g.date - a.g.date);
   const head = (k, text, cls, name) => '<th class="' + (cls || '') + '" aria-sort="' + (recent.by === k ? (recent.dir > 0 ? 'ascending' : 'descending') : 'none') + '"><button type="button" class="so" data-sort="' + k + '"' + (name ? ' aria-label="' + name + '" title="' + name + '"' : '') + '>' + text + '</button></th>';
-  el.innerHTML = (mine.length > 1 ? '<p class="avg">Average accuracy ' + tint(avg) + ' over ' + many(mine.length) + ' reviewed</p>' : '') + (quick ? '<div class="quick"><span><b>⚡ Quick check only</b> on ' + many(quick) + ', so their numbers are less exact.</span><button type="button" class="btn" data-upgrade>Upgrade to Smart' + (time ? ' · about ' + time : '') + '</button></div>' : '') + '<table class="recent"><tr>' + head('date', 'Date') + head('side', 'Played') + head('opp', 'Against') + head('result', 'Result') + head('acc', 'Accuracy', 'num') + ['brilliant', 'great', 'blunder'].map((k) => head(k, '<span class="rv-k k-' + k + '">' + { brilliant: '!!', great: '!', blunder: '??' }[k] + '</span>', 'num', { brilliant: 'Brilliant moves', great: 'Great moves', blunder: 'Blunders' }[k])).join('') + '</tr>' +
+  const pick = tour ? '<div class="seg" role="group" aria-label="Which games">' + [['all', 'All', GAMES.length], ['online', 'Online', GAMES.length - tour], ['played', 'Tournament', tour]].map(([k, name, n]) => '<button type="button" data-from="' + k + '" aria-pressed="' + (recent.from === k) + '">' + name + ' · ' + n + '</button>').join('') + '</div>' : '';
+  el.innerHTML = pick + (mine.length > 1 ? '<p class="avg">Average accuracy ' + tint(avg) + ' over ' + many(mine.length) + ' reviewed</p>' : '') + (quick ? '<div class="quick"><span><b>⚡ Quick check only</b> on ' + many(quick) + ', so their numbers are less exact.</span><button type="button" class="btn" data-upgrade>Upgrade to Smart' + (time ? ' · about ' + time : '') + '</button></div>' : '') + '<table class="recent"><tr>' + head('date', 'Date') + head('side', 'Played') + head('opp', 'Against') + head('result', 'Result') + head('acc', 'Accuracy', 'num') + ['brilliant', 'great', 'blunder'].map((k) => head(k, '<span class="rv-k k-' + k + '">' + { brilliant: '!!', great: '!', blunder: '??' }[k] + '</span>', 'num', { brilliant: 'Brilliant moves', great: 'Great moves', blunder: 'Blunders' }[k])).join('') + '</tr>' +
     rows.slice(0, recent.show).map(({ g, i }) => {
       const id = find(g), t = id && all.items[id].tot && all.items[id].tot[sideOf(g)], link = (text) => '<button type="button" class="rg" data-game="' + i + '">' + text + '</button>';
       return '<tr><td>' + when(g.date) + '</td><td class="side"><img src="pieces/' + (g.color === 'white' ? 'w' : 'b') + 'K.svg" alt="" width="20" height="20">' + (g.color === 'white' ? 'White' : 'Black') + '</td><td>' + esc(short(g)) + '</td><td><button type="button" class="rg rs ' + (g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : '') + '" data-game="' + i + '">' + { win: 'Won', loss: 'Lost', draw: 'Draw' }[g.result] + '</button></td>' +
@@ -373,8 +377,8 @@ async function drawVersus() {
   if (el && el.vs !== html) { el.innerHTML = html; el.vs = html; }   // left alone when nothing changed, so an open list stays open
 }
 function openCoach() {
-  const me = people.list.find((p) => p.id === WHO), avg = document.querySelector('.avg .ac');
-  $('coachOut').innerHTML = coachPage({ name: me ? me.name : 'Player', records: Object.values(HISTORY), puzzles: PUZZLES, accuracy: avg ? avg.textContent.replace('%', '') : '', gold: store.get('gold', {}), boardHtml, esc, day });
+  const me = people.list.find((p) => p.id === WHO), rated = Object.values(HISTORY).filter((r) => r.a != null);
+  $('coachOut').innerHTML = coachPage({ name: me ? me.name : 'Player', records: Object.values(HISTORY), puzzles: PUZZLES, accuracy: rated.length ? String(Math.round(rated.reduce((n, r) => n + r.a, 0) / rated.length)) : '', gold: store.get('gold', {}), boardHtml, esc, day });
   document.body.classList.add('coaching');
   window.scrollTo(0, 0);
 }
@@ -407,6 +411,8 @@ $('tab-report').addEventListener('click', (e) => {
     drawRecent().then(() => { const b = document.querySelector('[data-sort="' + k + '"]'); if (b) b.focus({ preventScroll: true }); });
     return;
   }
+  const from = e.target.closest('[data-from]');
+  if (from) { recent.from = from.getAttribute('data-from'); recent.show = 15; drawRecent(); return; }
   if (e.target.closest('[data-more]')) { recent.show += 30; drawRecent(); return; }
   if (e.target.closest('[data-upgrade]')) { openTab('review'); window.scrollTo(0, 0); review.upgrade(); return; }
   const b = e.target.closest('[data-game]'), g = b && GAMES[+b.getAttribute('data-game')];
