@@ -42,4 +42,4 @@ Reviews are synced in one file for each month the games were played in, so a sav
 
 The weekly target's puzzles are the hunt's golden caves: eight seconds to look before a piece can be touched, and a catch first time without clues earns an extra monster under the hunt limit. `coach.js` makes a page to print for a coach, with a running tally of each target missed and found. A computer always uses the full-strength engine and downloads it once by itself.
 
-Puzzles, monsters and the weekly target come from the last three months only. `history.js` keeps a small record (about 0.1 KB) of every game ever analysed, for the charts by month and quarter; the Laptop tab can fill it with older games in the background, and it syncs as `<id>.history.txt`.
+Puzzles, monsters and the weekly target come from the latest 50 games only. `history.js` keeps a small record (about 0.1 KB) of every game ever analysed, for the charts by month and quarter; the Laptop tab can fill it with older games in the background, and it syncs as `<id>.history.txt`.

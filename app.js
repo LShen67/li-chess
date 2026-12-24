@@ -36,7 +36,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'extra', 'checked', 'history', 'old', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'extra', 'checked', 'topped', 'history', 'old', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
@@ -151,7 +151,8 @@ const SPEEDS = ['rapid', 'classical'];
 // Games over within 10 moves are left out too, whoever ended them and however: there is nothing to learn from them
 const SHORT = 20;   // half-moves: ten each
 const counts = (g) => SPEEDS.includes(g.speed) && g.moves.length > SHORT;
-// "Last 50" is a number of games; "m3" is the last three months, however many that is
+// "Last 50" is a number of games; "m3" is the last three months, or the latest fifty games if that is more
+const LATEST = 50;
 function wanted(choice) {
   const m = /^m(\d+)$/.exec(choice);
   if (!m) return { max: +choice || 300, since: 0, words: '' };
@@ -706,10 +707,9 @@ let pFilter = 'all';   // 'all', one of the seven targets, or 'other'
 const inFilter = (p) => pFilter === 'all' || (pFilter === 'other' ? !p.m.t : p.m.t === pFilter);
 let PUZZLES = [], pIndex = 0, pState = null, checker = null;
 const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {}), TROPHIES = store.get('trophies', {});
-// Puzzles, monsters and the weekly target come from the last three months; older games are for the statistics only. Someone who
-// has hardly played lately still gets the latest ten.
+// Puzzles, monsters and the weekly target come from the latest fifty games; older games are for the statistics only
 const recentSince = () => wanted('m3').since;
-const recentOnly = (games) => { const at = recentSince(), r = games.filter((g) => g.date >= at); return r.length >= 10 ? r : games.slice(0, 10); };
+const recentOnly = (games) => games.slice(0, LATEST);   // newest first
 function buildPuzzles() {
   const out = [];
   for (const g of recentOnly(GAMES)) {
@@ -906,26 +906,33 @@ async function loadGames(quiet) {   // quiet: only fetch what is newer than the 
       const here = quiet && before && before.games ? before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user)) : [];
       const list = await fn(user, here.length ? { max: Infinity, since: Math.max(...here.map((g) => g.date)) - 6e4 } : want, say2);
       for (const g of list) g.me = user;
-      got.push(...list, ...here.filter((g) => counts(g) && g.date >= want.since));
+      got.push(...list, ...here.filter(counts));
       fresh += list.length + here.length;
     } catch (e) {
       // one account failing must not lose what it gave last time
-      if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && counts(g) && g.date >= want.since));
+      if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && counts(g)));
       if (e instanceof NeedsSignIn) { $('liSign').hidden = false; account(); }
       // a network or security block (no answer at all) shows up as a TypeError from fetch
       const why = e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message;
       if (!problems.includes(why)) problems.push(why);
     }
   }
+  const newest = () => { const ids = new Set(); return got.sort((a, b) => b.date - a.date).filter((g) => !ids.has(g.id) && ids.add(g.id)); };   // a game between two of the player's own accounts comes twice: keep one
+  // Fewer than fifty in those months: fetch the latest fifty, whenever they were played. Someone who hasn't played that many is asked about once a week.
+  if (want.since && !problems.length && newest().length < LATEST && !(quiet && Date.now() - (store.get('topped', 0) || 0) < 7 * 864e5)) {
+    try {
+      for (const [, fn, user] of jobs) { const list = await fn(user, { max: LATEST, since: 0 }, say2); for (const g of list) g.me = user; got.push(...list); fresh += list.length; }
+      store.set('topped', Date.now());
+    } catch (e) { console.warn('Older games didn\'t come this time', e); }   // what is here will do; it asks again next time
+  }
   $('load').disabled = false;
   if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games of more than 10 moves found' + want.words + '.'); return problems; }
-  const ids = new Set();   // a game between two of the player's own accounts comes twice: keep one
-  const next = got.sort((a, b) => b.date - a.date).filter((g) => !ids.has(g.id) && ids.add(g.id)).slice(0, want.max);
+  const next = newest().filter((g, i) => (want.since ? i < LATEST || g.date >= want.since : i < want.max));
   if (quiet && next.length === GAMES.length && next.every((g, i) => g.id === GAMES[i].id)) return problems;   // nothing new: nothing to save or draw
   GAMES = next;   // the latest across all accounts
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear what is saved here when space runs low
   await idb.set('games', { games: GAMES, at: Date.now(), cc, li });
-  say2('Loaded ' + many(GAMES.length) + want.words + ' just now.' + (problems.length ? ' ' + problems.join('. ') + '.' + (got.length > fresh ? ' Games from last time are still here.' : '') : ''));
+  say2('Loaded ' + many(GAMES.length) + ' just now.' + (problems.length ? ' ' + problems.join('. ') + '.' + (got.length > fresh ? ' Games from last time are still here.' : '') : ''));
   if (!problems.length) { showSetup(false, summary(Date.now())); if (!quiet) openSettings(false); }
   showAll();
   drawBar();
@@ -1217,7 +1224,7 @@ if (isLaptop() && review) {   // a computer: offer its full power
     signIn: () => signIn({}), needsSignIn: (e) => e instanceof NeedsSignIn, since: (choice) => wanted(choice).since,
     // A player's games from before the ones in the lists, for the long-term statistics
     async older(p, since, progress) {
-      const u = store.get('user', null, p.id) || {}, got = [], ids = new Set(), here = await idb.get('games', p.id), at = recentSince(), first = new Set(here && here.games ? here.games.filter((g) => g.date >= at).map((g) => g.id) : []);   // the recent ones in the list get proper reviews
+      const u = store.get('user', null, p.id) || {}, got = [], ids = new Set(), here = await idb.get('games', p.id), first = new Set(here && here.games ? recentOnly(here.games).map((g) => g.id) : []);   // the recent ones in the list get proper reviews
       let failed = null;
       for (const [fn, names] of [[loadLichess, accounts(u.li)], [loadChessCom, accounts(u.cc)]]) for (const name of names) {
         let list = [];
