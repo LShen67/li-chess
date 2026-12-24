@@ -3,6 +3,7 @@
 import { cores, share } from './crew.js';
 import { haveFull, downloadFull, startFull } from './engine-full.js';
 import { strength, howLong, KEEP } from './pace.js';
+import { VERSION } from './targets.js';
 
 export function isLaptop() {
   const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // an iPad calls itself a Mac
@@ -120,7 +121,7 @@ export function initLab(api) {
         if (over()) break;
         const h = (await idb.get('history', p.id)) || {}, games = old.games.filter((g) => g.date >= from);
         all += games.length;
-        for (const g of games) if (h[g.id] && h[g.id].by >= AIM) had++; else todo.push({ p, g });
+        for (const g of games) if (h[g.id] && h[g.id].by >= AIM && h[g.id].v === VERSION) had++; else todo.push({ p, g });
       }
       todo.sort((x, y) => y.g.date - x.g.date);
       left = todo.reduce((s, x) => s + x.g.moves.length + 1, 0);

@@ -1,13 +1,14 @@
 // The long view: one small record for every game ever analysed, kept when the game itself is long gone from the lists, for the
 // monthly and quarterly statistics. A record: { d: date, by: strength of the analysis, a: accuracy, x: blunders, b: brilliant,
-// g: great, c: colour, r: result, m: { target: missed }, f: { target: found } }
+// g: great, c: colour, r: result, m: { target: missed }, f: { target: found },
+// o: { target: let through, for the opponent } }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, total = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
 
 export function recordOf(g, item, a) {   // item: its review; a: its mistakes and what was found (app.js)
-  const t = item.tot[g.color === 'white' ? 'w' : 'b'], m = {};
-  for (const x of a.mistakes) if (x.t && (x.mateMissed || x.before >= 35)) m[x.t] = (m[x.t] || 0) + 1;
-  return { d: g.date, by: a.by, v: a.v, a: t.acc, x: t.blunder, b: t.brilliant, g: t.great, c: g.color[0], r: g.result[0], m, f: a.f || {} };
+  const t = item.tot[g.color === 'white' ? 'w' : 'b'], m = {}, o = {};
+  for (const x of a.mistakes) if (x.t && (x.mateMissed || x.before >= 35)) m[x.t] = (m[x.t] || 0) + 1; else if (x.o) o[x.o] = (o[x.o] || 0) + 1;
+  return { d: g.date, by: a.by, v: a.v, a: t.acc, x: t.blunder, b: t.brilliant, g: t.great, c: g.color[0], r: g.result[0], m, f: a.f || {}, o };
 }
 const flat = (o) => JSON.stringify(Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' ? Object.entries(v).sort() : v]).sort());
 export const stronger = (x, y) => (!x ? y : !y ? x : (x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : flat(x) >= flat(y) ? x : y);

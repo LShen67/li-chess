@@ -8,7 +8,7 @@ import { mergeHistory } from './history.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
-export const APP = 4;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games
+export const APP = 5;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was let through
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */

@@ -7,7 +7,8 @@ import { trendCard, pickFocus, weekOf } from './trends.js';
 import { coachPage, catchCard } from './coach.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
-import { TARGETS, VERSION, targetOf } from './targets.js';
+import { TARGETS, VERSION, aim, targetOf } from './targets.js';
+import { led, takesBack } from './tactics.js';
 import { strength } from './pace.js';
 import { initLab, isLaptop } from './lab.js';
 import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE, APP, unknown } from './sync.js';
@@ -534,21 +535,29 @@ function mistakesOf(g, fens, ucis, ev, best, depth, lines) {
     mistakes.push({ ply: i, san: g.moves[i], played: ucis[i], fen: fens[i], best: best[i], before: Math.round(before), after: Math.round(after),
       kind: drop >= 30 ? 'blunder' : drop >= 20 ? 'mistake' : 'inaccuracy', phase: phaseOf(fens[i], i), mateMissed, piece: /^[KQRBN]/.test(g.moves[i]) ? g.moves[i][0] : 'P' });
     const m = mistakes[mistakes.length - 1];
-    if (big(m)) m.t = targetOf(m.fen, m.best, lines[i]);
+    if (!big(m)) continue;
+    m.t = targetOf(m.fen, m.best, lines[i], led(fens[i - 1], ucis[i - 1]));
+    // No chance missed: did it hand the opponent one instead? The same seven targets, on the player's own side.
+    if (!m.t && m.kind !== 'inaccuracy' && lines[i + 1]) m.o = targetOf(fens[i + 1], lines[i + 1][0], lines[i + 1], led(fens[i], ucis[i]));
   }
   return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth, d: g.date, v: VERSION };
 }
 // The targets the player did find, by the same yardstick as the missed ones: the best move was played, it went for a target, and
-// the next best would have cost at least 20 points of winning chances; or it was checkmate. Taking back what was just taken
-// doesn't count.
+// the next best would have cost at least 20 points of winning chances; or it was checkmate. Just taking back doesn't count. A
+// fork, and then taking the piece it won, is one find, not two.
 function foundIn(g, fens, ucis, info) {
   const me = g.color === 'white' ? 'w' : 'b', out = {};
+  let won = null;
   for (let i = SKIP; i < ucis.length; i++) {
-    const l = info[i] ? info[i].lines : [];
-    if (i === ucis.length - 1 && fens[i].split(' ')[1] === me && new Chess(fens[i + 1]).isCheckmate()) { out.king = (out.king || 0) + 1; continue; }   // he gave checkmate
-    if (fens[i].split(' ')[1] !== me || !l[1] || l[0].pv[0] !== ucis[i] || winPct(l[0], me) - winPct(l[1], me) < 20 || ucis[i - 1].slice(2, 4) === ucis[i].slice(2, 4)) continue;
-    const t = targetOf(fens[i], ucis[i], l[0].pv);
-    if (t) out[t] = (out[t] || 0) + 1;
+    if (fens[i].split(' ')[1] !== me) continue;
+    const l = info[i] ? info[i].lines : [], last = won, was = led(fens[i - 1], ucis[i - 1]), now = led(fens[i], ucis[i]);
+    won = null;
+    if (i === ucis.length - 1 && new Chess(fens[i + 1]).isCheckmate()) { out.king = (out.king || 0) + 1; continue; }   // checkmate was given
+    if (!l[1] || l[0].pv[0] !== ucis[i] || winPct(l[0], me) - winPct(l[1], me) < 20 || takesBack(was, now)) continue;
+    const x = aim(fens[i], ucis[i], l[0].pv, was);
+    if (!x) continue;
+    won = x.sq;
+    if (last !== now.to) out[x.t] = (out[x.t] || 0) + 1;
   }
   return out;
 }
