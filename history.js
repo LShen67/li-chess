@@ -1,7 +1,7 @@
 // The long view: one small record for every game ever analysed, kept when the game itself is long gone from the lists, for the
 // monthly and quarterly statistics. A record: { d: date, by: strength of the analysis, a: accuracy, x: blunders, b: brilliant,
 // g: great, c: colour, r: result, m: { target: missed }, f: { target: found },
-// o: { target: let through, for the opponent } }
+// o: { target: given away, to the opponent } }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, total = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
 
