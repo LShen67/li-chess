@@ -292,27 +292,33 @@ export function initReview(api) {
 
   const bestAt = (r, i) => { const l = r.info[i] && r.info[i].lines[0]; return l && l.pv && l.pv.length ? sanLine(r.fens[i], l.pv, 1).replace(/^\d+(\.|…) /, '') : ''; };
   const tale = (r) => { try { return story(r, (i) => bestAt(r, i)); } catch (e) { return ''; } };   // the game in a sentence or two
-  // Reviews saved before there were summaries get theirs, quietly, once
+  // Each side's accuracy, brilliant moves and blunders, kept with the review for the list of recent games
+  function totals(r) {
+    const acc = r.ev.every(Boolean) ? accuracy(r.ev) : null, n = (side, kind) => r.cls.filter((c, i) => c && c.kind === kind && r.played[i].color === side).length;
+    const one = (side) => ({ acc: acc && acc[side] != null ? Math.round(acc[side]) : null, brilliant: n(side, 'brilliant'), blunder: n(side, 'blunder') });
+    return { w: one('w'), b: one('b') };
+  }
+  // Reviews saved before there were summaries and totals get theirs, quietly, once
   async function writeTales() {
-    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null) : [];
+    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null || !all.items[id].tot) : [];
     if (!todo.length || batch || (R && !R.done)) return;
     const done = {};
     for (const id of todo) {
       const it = all.items[id], r = await prepare(it.moves, it.meta, it.clocks);
-      if (r.error) { done[id] = ''; continue; }
+      if (r.error) { done[id] = { sum: '', tot: { w: {}, b: {} } }; continue; }
       r.ev = it.ev; r.info = it.info;
       for (let i = 0; i < r.played.length; i++) label(i, r);
-      done[id] = tale(r);
+      done[id] = { sum: it.sum == null ? tale(r) : it.sum, tot: totals(r) };
       await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
     }
     const now = await idb.get('reviews');   // it may have changed meanwhile
-    for (const id of Object.keys(done)) if (now.items[id] && now.items[id].sum == null) now.items[id].sum = done[id];
+    for (const id of Object.keys(done)) if (now.items[id] && now.items[id].at === all.items[id].at) Object.assign(now.items[id], done[id]);
     await idb.set('reviews', now);
     recent();
   }
   async function save(r) {   // true if it is safely on this device
     const all = (await idb.get('reviews')) || { order: [], items: {} }, id = idOf(r);
-    all.items[id] = { at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, sum: tale(r), ev: r.ev, info: r.info };
+    all.items[id] = { at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, sum: tale(r), tot: totals(r), ev: r.ev, info: r.info };
     all.order = [id, ...all.order.filter((x) => x !== id)].slice(0, KEEP);
     for (const k of Object.keys(all.items)) if (!all.order.includes(k)) delete all.items[k];
     const ok = !!(await idb.set('reviews', all));
@@ -330,6 +336,12 @@ export function initReview(api) {
     $('rvRecent').innerHTML = all.order.length ? '<h3>Saved reviews (' + all.order.length + ')</h3><div class="row">' + list.slice(0, 6).map(chip).join('') + '</div>' +
       (rest.length ? '<details><summary>Show the other ' + rest.length + '</summary><div class="row">' + rest.map(chip).join('') + '</div></details>' : '') : '';
     fillPick(all);
+    api.saved(all);
+  }
+  const savedId = (all, g) => all.order.find((id) => all.items[id].meta.gid === g.id) || all.order.find((id) => all.items[id].moves.length === g.moves.length && all.items[id].moves.join(' ') === g.moves.join(' '));   // the second for games pasted in
+  async function openGame(g) {   // its saved review, or a new one
+    const all = (await idb.get('reviews')) || { order: [], items: {} }, id = savedId(all, g);
+    if (id) open(id); else fromGame(g);
   }
   async function open(id) {
     const all = (await idb.get('reviews')) || { items: {} }, it = all.items[id];
@@ -683,8 +695,8 @@ export function initReview(api) {
     const list = api.games().slice(0, 60), all = known && known.items ? known : (await idb.get('reviews')) || { items: {} };
     const seen = new Set(Object.values(all.items).map((x) => x.meta.gid).filter(Boolean));
     $('rvPickWrap').hidden = $('rvManyWrap').hidden = !list.length;
-    $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' v ' + esc(g.opp) + ' (' + (g.oppRating || '?') + ') · ' + g.src + ' · ' + esc(g.opening) + '</option>').join('');
+    $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' as ' + g.color + ' v ' + esc(api.short(g)) + ' · ' + esc(g.opening) + '</option>').join('');
   }
   recent().then(() => setTimeout(writeTales, 1500));
-  return { fillPick, shown: () => { fillPick(); if (R) drawGraph(); }, state: () => R, refresh: recent, busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { fillPick, shown: () => { fillPick(); if (R) drawGraph(); }, state: () => R, openGame, savedId, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

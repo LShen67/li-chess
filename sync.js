@@ -37,7 +37,7 @@ export const gatherGames = (a, b) => together(a, b, (top, low) => {
   return add.length ? { games: [...top.games, ...add].sort((x, y) => y.date - x.date) } : null;
 });
 export function mergeReviews(a, b) {
-  const rank = (r) => [r.depth || 0, r.eng === 'full' ? 1 : 0, r.sum ? 1 : 0, r.at || 0];
+  const rank = (r) => [r.depth || 0, r.eng === 'full' ? 1 : 0, (r.sum ? 1 : 0) + (r.tot ? 1 : 0), r.at || 0];
   const items = union(a && a.items, b && b.items, (x, y) => { const p = rank(x), q = rank(y); for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return p[i] > q[i] ? x : y; return first(x, y); });
   const order = Object.keys(items).sort((x, y) => (items[y].at || 0) - (items[x].at || 0) || (x < y ? -1 : 1)).slice(0, KEEP);
   return { order, items: Object.fromEntries(order.map((id) => [id, items[id]])) };

@@ -291,11 +291,31 @@ function renderReport(games) {
   h += '<div class="card"><h3>How games end</h3><table><tr><td>Wins</td><td>' + how('win') + '</td></tr><tr><td>Losses</td><td>' + how('loss') + '</td></tr><tr><td>Draws</td><td>' + how('draw') + '</td></tr></table>' +
     (withClock.length ? '<p class="note">Short of time (under 10% of your clock) in ' + lt.length + ' of ' + withClock.length + ' timed games; you scored ' + pct(tally(lt).score) + ' in those.</p>' : '') + '</div>';
   h += ratingCharts(games) + '</div>';
-  h += '<h2>Recent games</h2><div class="card"><table><tr><th>Date</th><th>Opponent</th><th>Opening</th><th class="num">Result</th></tr>' +
-    games.slice(0, 15).map((g) => '<tr><td>' + day(g.date) + '</td><td>' + esc(g.opp) + ' (' + (g.oppRating || '?') + ')<br><span class="note">' + (SPEED[g.speed] || '') + ' · ' + g.color + ' · ' + g.src + '</span></td><td>' + esc(g.openingFull) +
-      '</td><td class="num"><a href="' + esc(g.url) + '" target="_blank" rel="noopener" class="' + (g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : '') + '">' + g.result + '</a></td></tr>').join('') + '</table></div>';
+  h += '<h2>Recent games</h2><div class="card" id="recentGames"></div>';
   el.innerHTML = h;
+  drawRecent();
 }
+const short = (g) => String(g.opp).slice(0, 2) + ' (' + (g.oppRating || '?') + ')';   // two letters of the name are enough to tell games apart
+// The latest games, with how well the player did; those numbers come from the saved reviews
+async function drawRecent(known) {
+  const all = known || (await idb.get('reviews')) || { order: [], items: {} }, el = $('recentGames');
+  if (!el || !review) return;
+  const when = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()] + (Date.now() - t < 330 * 864e5 ? '' : ' ' + String(d.getFullYear()).slice(2)); };
+  const count = (n, kind) => (n ? '<span class="rv-k k-' + kind + '">' + n + '</span>' : '<span class="note">0</span>');
+  el.innerHTML = '<table class="recent"><tr><th>Date</th><th>Played</th><th>Against</th><th>Result</th><th class="num">Accuracy</th><th class="num" title="Brilliant moves"><span class="rv-k k-brilliant" role="img" aria-label="Brilliant moves">!!</span></th><th class="num" title="Blunders"><span class="rv-k k-blunder" role="img" aria-label="Blunders">??</span></th></tr>' +
+    GAMES.slice(0, 15).map((g, i) => {
+      const id = review.savedId(all, g), t = id && all.items[id].tot && all.items[id].tot[g.color === 'white' ? 'w' : 'b'], link = (text) => '<button type="button" class="rg" data-game="' + i + '">' + text + '</button>';
+      return '<tr><td>' + when(g.date) + '</td><td class="side"><img src="pieces/' + (g.color === 'white' ? 'w' : 'b') + 'K.svg" alt="" width="20" height="20">' + (g.color === 'white' ? 'White' : 'Black') + '</td><td>' + esc(short(g)) + '</td><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener" class="' + (g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : '') + '">' + { win: 'Won', loss: 'Lost', draw: 'Draw' }[g.result] + '</a></td>' +
+        (t ? '<td class="num">' + link(t.acc == null ? 'Open' : t.acc + '%') + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="3">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
+    }).join('') + '</table><p class="note"><b>!!</b> brilliant moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
+}
+$('tab-report').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-game]'), g = b && GAMES[+b.getAttribute('data-game')];
+  if (!g) return;
+  openTab('review');
+  window.scrollTo(0, 0);
+  review.openGame(g);
+});
 
 /* ---------------- Stockfish (WebAssembly, in a worker) ---------------- */
 
@@ -654,7 +674,7 @@ function solved(text) {
 /* ---------------- Start-up ---------------- */
 
 let review = null;
-try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
+try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: drawRecent }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null;
 try {
   hunt = initHunt({ $, esc, store, boardHtml, judge, before: moveBefore, caught: MONSTERS, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
