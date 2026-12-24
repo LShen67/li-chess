@@ -108,12 +108,10 @@
   .rv-boardwrap { position: relative; flex: 1 1 auto; min-width: 0; max-width: 480px; }
   .rv-boardwrap .board { max-width: none; cursor: pointer; }
   .rv-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  /* the three best moves: numbered as well as coloured, the best the thickest; dashed when much weaker than the best */
-  .a1 { --a: #1B8A4B; } .a2 { --a: #1F62D0; } .a3 { --a: #B4540A; }
-  .rv-arrows line { stroke: var(--a); stroke-width: 1.9; stroke-linecap: round; opacity: .88; } .rv-arrows line.a2 { stroke-width: 1.5; } .rv-arrows line.a3 { stroke-width: 1.2; } .rv-arrows line.weak { stroke-dasharray: 2.6 2.6; }
-  .rv-arrows path { fill: var(--a); } .rv-arrows circle { fill: var(--a); stroke: #fff; stroke-width: .5; } .rv-arrows text { fill: #fff; font: 700 3.3px "Inter", system-ui, sans-serif; text-anchor: middle; }
+  /* the three best moves: one colour, the thicker the better */
+  .rv-arrows { --a: #1F62D0; opacity: .85; } .rv-arrows line { stroke: var(--a); stroke-linecap: round; } .rv-arrows path { fill: var(--a); }
   .rv-three { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; } .rv-three > b { flex: 1 0 100%; font-size: 13px; color: var(--soft); }
-  .rv-opt { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; } .rv-opt i { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--a); color: #fff; font: 700 12px/1 "Inter", system-ui, sans-serif; } .rv-opt em { font-style: normal; font-size: 12px; color: var(--soft); }
+  .rv-opt { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; } .rv-opt i { width: 22px; border-radius: 5px; background: #1F62D0; } .rv-opt em { font-style: normal; font-size: 12px; color: var(--soft); }
   .rv-eval { position: relative; flex: 0 0 22px; border-radius: 6px; overflow: hidden; background: #3B4354; }
   .rv-eval i { position: absolute; left: 0; right: 0; bottom: 0; height: var(--w, 50%); background: #F4F5F7; transition: height .25s; }
   .rv-eval.flip i { bottom: auto; top: 0; }
@@ -263,7 +261,7 @@
       </div>
       <details class="card rv-how"><summary>How moves are labelled</summary>
         <p>Each move is compared with Stockfish's best move, by how much it changes the chance of winning (Lichess's published scale, 0 to 100).</p>
-        <p>The arrows are the three best moves in the position before the one just played: 1 is the best. A dashed arrow is more than 10 points weaker than the best.</p>
+        <p>The arrows are the three best moves in the position before the one just played: the thicker the arrow, the stronger the move.</p>
         <ul>
           <li><b>Best</b>: the engine's top move, or one that loses nothing. <b>Excellent</b>: up to 2 points lost. <b>Good</b>: up to 5.</li>
           <li><b>Inaccuracy</b>: up to 10 points. <b>Mistake</b>: up to 20. <b>Blunder</b>: more than 20.</li>

@@ -436,7 +436,14 @@ export function initReview(api) {
   function three(r, i) {   // the moves worth an arrow at move i: [{ uci, san, line, drop }], best first; drop is in points of winning chances
     const own = r.info[i] ? r.info[i].lines : [], seen = new Set(own.map((l) => l.pv[0])), side = r.played[i].color;
     const list = [...own, ...((r.more && r.more[i]) || []).filter((l) => !seen.has(l.pv[0]))].filter((l) => l.pv && l.pv.length).slice(0, 3), top = winOf(list[0], side);
-    return list.map((l) => ({ uci: l.pv[0], san: sanLine(r.fens[i], l.pv, 1).replace(/^\d+(\.|…) /, ''), line: l, drop: Math.max(0, top - winOf(l, side)) }));
+    // One colour; the thickness says how good the move is, as on Lichess: 12 for the best, down to about 2 for one 20 points weaker
+    // (in 64ths of a square). Each is also clearly thinner than the one before, so equal moves still show their order.
+    let w = 0;
+    return list.map((l, k) => {
+      const drop = Math.max(0, top - winOf(l, side));
+      w = k ? Math.max(k === 1 ? 3.4 : 2.2, Math.min(w * 0.72, 12 - drop / 2)) : 13;
+      return { uci: l.pv[0], san: sanLine(r.fens[i], l.pv, 1).replace(/^\d+(\.|…) /, ''), line: l, drop, w };
+    });
   }
   const lacking = (r, i) => i >= 0 && i < r.played.length && r.info[i] && r.info[i].lines.length && !(r.more && r.more[i]) && r.info[i].lines.length < Math.min(3, new Chess(r.fens[i]).moves().length);
   function findThird() {
@@ -468,17 +475,16 @@ export function initReview(api) {
     $('rvBoard').innerHTML = boardHtml(r.fens[r.ply], r.flip, null, null, mv ? [mv.from, mv.to] : null, null);
     if (mv && c) { const sq = $('rvBoard').querySelector('[data-sq="' + mv.to + '"]'); if (sq) sq.insertAdjacentHTML('beforeend', '<span class="rv-badge rv-k k-' + c.kind + '">' + KINDS[c.kind].sym + '</span>'); }
     const xy = (sq) => { const f = 'abcdefgh'.indexOf(sq[0]), rk = +sq[1] - 1; return [(r.flip ? 7 - f : f) * 10 + 5, (r.flip ? rk : 7 - rk) * 10 + 5]; };
-    let lines = '', tags = '';
+    let lines = '', heads = '';
     const drawn = new Set();
     if (r.arrow && c) three(r, i).forEach((m, k) => {
-      const way = m.uci.slice(0, 4), [x1, y1] = xy(way.slice(0, 2)), [x2, y2] = xy(way.slice(2, 4)), d = Math.hypot(x2 - x1, y2 - y1) || 1, on = (t) => [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t];
+      const way = m.uci.slice(0, 4), [x1, y1] = xy(way.slice(0, 2)), [x2, y2] = xy(way.slice(2, 4)), d = Math.hypot(x2 - x1, y2 - y1) || 1, w = m.w / 6.4, head = 2.2 + w * 1.9, end = 1 - head / 2 / d;
       if (drawn.has(way)) return;   // the same step, promoting to something else
       drawn.add(way);
-      const [ex, ey] = on(1 - 3.2 / d), [tx, ty] = on(d <= 10 ? 0.2 : d < 15 ? 0.35 : 0.5);   // on a short arrow the number sits further back
-      lines = '<line class="a' + (k + 1) + (m.drop > 10 ? ' weak' : '') + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + ex + '" y2="' + ey + '" marker-end="url(#rvHead' + (k + 1) + ')"/>' + lines;   // the best on top
-      tags = '<g class="a' + (k + 1) + '"><circle cx="' + tx + '" cy="' + ty + '" r="2.3"/><text x="' + tx + '" y="' + (ty + 1.15) + '">' + (k + 1) + '</text></g>' + tags;
+      heads += '<marker id="rvHead' + k + '" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="' + head.toFixed(2) + '" markerHeight="' + head.toFixed(2) + '" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker>';
+      lines = '<line stroke-width="' + w.toFixed(2) + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + (x1 + (x2 - x1) * end).toFixed(2) + '" y2="' + (y1 + (y2 - y1) * end).toFixed(2) + '" marker-end="url(#rvHead' + k + ')"/>' + lines;   // the best on top
     });
-    $('rvArrows').innerHTML = '<defs>' + [1, 2, 3].map((k) => '<marker id="rvHead' + k + '" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="' + (6.6 - k * 0.6) + '" markerHeight="' + (6.6 - k * 0.6) + '" orient="auto"><path class="a' + k + '" d="M0,0 L10,5 L0,10 z"/></marker>').join('') + '</defs>' + lines + tags;
+    $('rvArrows').innerHTML = '<defs>' + heads + '</defs>' + lines;
     findThird();
     // evaluation bar: White's share from the bottom (or the top when the board is turned)
     const w = ev ? winOf(ev, 'w') : 50;
@@ -521,7 +527,7 @@ export function initReview(api) {
     const line = best && !c.isBest && c.kind !== 'book' ? '<p class="rv-line"><b>Better:</b> ' + esc(sanLine(r.fens[i], best.pv, 8)) + ' <span class="note">(' + fmt(best) + ')</span></p>' : '';
     const follow = r.info[i + 1] && r.info[i + 1].lines[0] && (c.isBest || c.kind === 'book') ? '<p class="rv-line"><b>Then:</b> ' + esc(sanLine(r.fens[i + 1], r.info[i + 1].lines[0].pv, 6)) + '</p>' : '';
     const list = three(r, i), did = mv.from + mv.to + (mv.promotion || '');
-    const options = list.length > 1 ? '<div class="rv-three"><b>Best moves here</b>' + list.map((m, k) => '<span class="rv-opt"><i class="a' + (k + 1) + '">' + (k + 1) + '</i><b>' + esc(m.san) + '</b> ' + fmt(m.line) + (m.uci === did ? ' <em>played</em>' : '') + (m.drop > 10 ? ' <em>much weaker</em>' : '') + '</span>').join('') + '</div>' : '';
+    const options = list.length > 1 ? '<div class="rv-three"><b>Best moves here</b>' + list.map((m) => '<span class="rv-opt"><i style="height:' + Math.max(2, Math.round(m.w * 0.75)) + 'px"></i><b>' + esc(m.san) + '</b> ' + fmt(m.line) + (m.uci === did ? ' <em>played</em>' : '') + (m.drop > 10 ? ' <em>much weaker</em>' : '') + '</span>').join('') + '</div>' : '';
     el.innerHTML = '<div class="rv-head">' + badge(c.kind, true) + '<div><b>' + esc(name) + '</b> is ' + k.text + '<span class="note" style="display:block;margin:0">' + fmt(r.ev[i]) + ' → ' + fmt(r.ev[i + 1]) +
       ' · winning chances ' + Math.round(c.wb) + '% → ' + Math.round(c.wa) + '%</span></div></div><p style="margin:8px 0 0">' + esc(say) + '</p>' + line + follow + options;
   }
