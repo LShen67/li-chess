@@ -3,16 +3,16 @@ const DAY = 864e5, MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'
 const monday = (t) => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; };
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-// games: [{ date, acc, blunder }]. By month, or by week when they cover less than about three months; the latest twelve.
+// games: [{ date, acc, blunder }], in tens counted back from the latest, so every point rests on as many games as the next
+// (in fives while there are fewer than twenty). Games left over at the old end are left out. The latest twelve points.
 export function periods(games) {
-  if (!games.length) return { by: 'week', list: [] };
-  const dates = games.map((g) => g.date), by = Math.max(...dates) - Math.min(...dates) > 80 * DAY ? 'month' : 'week', sets = new Map();
-  for (const g of games) {
-    const d = by === 'week' ? monday(g.date) : new Date(new Date(g.date).getFullYear(), new Date(g.date).getMonth(), 1, 12), k = d.getTime();
-    if (!sets.has(k)) sets.set(k, { name: by === 'week' ? d.getDate() + ' ' + MON[d.getMonth()] : MON[d.getMonth()] + (d.getMonth() === 0 ? ' ' + String(d.getFullYear()).slice(2) : ''), t: k, all: [] });
-    sets.get(k).all.push(g);
+  const s = games.slice().sort((a, b) => b.date - a.date), size = s.length < 20 ? 5 : 10, list = [];
+  const day = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()]; };
+  for (let k = 0; (k + 1) * size <= s.length && k < 12; k++) {
+    const all = s.slice(k * size, (k + 1) * size), from = day(all[size - 1].date), to = day(all[0].date);
+    list.unshift({ name: k ? k * size + ' ago' : 'Latest', full: k ? 'Games ' + (k * size + 1) + ' to ' + (k + 1) * size + ' back' : 'Latest ' + size + ' games', dates: from === to ? to : from + ' to ' + to, acc: mean(all.map((g) => g.acc)), blunder: mean(all.map((g) => g.blunder)) });
   }
-  return { by, list: [...sets.values()].sort((a, b) => a.t - b.t).slice(-12).map((s) => ({ name: s.name, n: s.all.length, acc: mean(s.all.map((g) => g.acc)), blunder: mean(s.all.map((g) => g.blunder)) })) };
+  return { size, list };
 }
 // The latest games against the ones just before them, in words
 export function trendWords(games) {
@@ -23,7 +23,7 @@ export function trendWords(games) {
     ', and blunders ' + (Math.abs(x - y) < 0.2 ? 'are about the same, at ' + one(x) + ' a game' : (x < y ? 'are <b class="good">down' : 'are <b class="bad">up') + '</b> from ' + one(y) + ' to ' + one(x) + ' a game') + '.';
 }
 export function trendCard(games) {
-  const { by, list } = periods(games);
+  const { size, list } = periods(games);
   if (list.length < 2) return '';
   const W = 340, L = 36, R = 46, IN = 14, n = list.length, step = (W - L - R - IN) / (n - 1), x = (i) => L + IN + step * i, every = Math.ceil(n / 5);
   const names = (y) => list.map((p, i) => ((n - 1 - i) % every ? '' : '<text x="' + x(i).toFixed(1) + '" y="' + y + '" text-anchor="middle">' + p.name + '</text>')).join('');
@@ -32,14 +32,14 @@ export function trendCard(games) {
   const top = Math.max(1, Math.ceil(Math.max(...list.map((p) => p.blunder)))), yb = (v) => 10 + 56 * (1 - v / top), w = Math.min(20, step * 0.6);
   const hit = (h) => list.map((p, i) => '<rect class="hit" data-i="' + i + '" x="' + (x(i) - Math.max(step, 24) / 2).toFixed(1) + '" y="0" width="' + Math.max(step, 24).toFixed(1) + '" height="' + h + '"/>').join('');
   const bar = (p, i) => { const y = yb(p.blunder), h = yb(0) - y, r = Math.min(4, h); return h < 0.5 ? '' : '<path class="br" d="M' + (x(i) - w / 2).toFixed(1) + ' ' + yb(0) + 'v' + -(h - r).toFixed(1) + 'q0 ' + -r + ' ' + r + ' ' + -r + 'h' + (w - 2 * r).toFixed(1) + 'q' + r + ' 0 ' + r + ' ' + r + 'v' + (h - r).toFixed(1) + 'z"/>'; };
-  const tip = (p) => p.name + ': ' + Math.round(p.acc) + '% accuracy, ' + p.blunder.toFixed(1) + ' blunders a game (' + p.n + ' game' + (p.n === 1 ? '' : 's') + ')', words = trendWords(games);
+  const tip = (p) => p.full + ' (' + p.dates + '): ' + Math.round(p.acc) + '% accuracy, ' + p.blunder.toFixed(1) + ' blunders a game', words = trendWords(games);
   return '<h2>Getting better?</h2><div class="card trend" data-tips="' + list.map(tip).join('|') + '">' + (words ? '<p class="tr-say">' + words + '</p>' : '') +
-    '<div class="tr-two"><figure><figcaption>Accuracy, by ' + by + '</figcaption><svg viewBox="0 0 ' + W + ' 118" role="img" aria-label="Average accuracy by ' + by + '">' + grid([lo, Math.round((lo + 100) / 2), 100], ya, '%') +
+    '<div class="tr-two"><figure><figcaption>Accuracy, every ' + size + ' games</figcaption><svg viewBox="0 0 ' + W + ' 118" role="img" aria-label="Average accuracy, every ' + size + ' games">' + grid([lo, Math.round((lo + 100) / 2), 100], ya, '%') +
     '<path class="tl" d="' + list.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + ya(p.acc).toFixed(1)).join('') + '"/>' + list.map((p, i) => '<circle class="td" cx="' + x(i).toFixed(1) + '" cy="' + ya(p.acc).toFixed(1) + '" r="4"/>').join('') +
     '<text class="v" x="' + (x(n - 1) + 8) + '" y="' + (ya(last.acc) + 4).toFixed(1) + '">' + Math.round(last.acc) + '%</text>' + names(114) + hit(118) + '</svg></figure>' +
-    '<figure><figcaption>Blunders a game, by ' + by + '</figcaption><svg viewBox="0 0 ' + W + ' 86" role="img" aria-label="Blunders a game by ' + by + '">' + grid([0, top], yb, '') + list.map(bar).join('') +
+    '<figure><figcaption>Blunders a game, every ' + size + ' games</figcaption><svg viewBox="0 0 ' + W + ' 86" role="img" aria-label="Blunders a game, every ' + size + ' games">' + grid([0, top], yb, '') + list.map(bar).join('') +
     '<text class="v" x="' + (x(n - 1) + w / 2 + 4) + '" y="' + (yb(last.blunder) + 4).toFixed(1) + '">' + last.blunder.toFixed(1) + '</text>' + names(82) + hit(86) + '</svg></figure></div><p class="note tr-tip" aria-live="polite">Tap a point to see its numbers. Reviewed games only.</p>' +
-    '<details><summary>Show as a table</summary><table><tr><th>' + (by === 'week' ? 'Week from' : 'Month') + '</th><th class="num">Games</th><th class="num">Accuracy</th><th class="num">Blunders a game</th></tr>' + list.slice().reverse().map((p) => '<tr><td>' + p.name + '</td><td class="num">' + p.n + '</td><td class="num">' + Math.round(p.acc) + '%</td><td class="num">' + p.blunder.toFixed(1) + '</td></tr>').join('') + '</table></details></div>';
+    '<details><summary>Show as a table</summary><table><tr><th>Games</th><th class="num">Accuracy</th><th class="num">Blunders a game</th></tr>' + list.slice().reverse().map((p) => '<tr><td>' + p.full + '<br><span class="note">' + p.dates + '</span></td><td class="num">' + Math.round(p.acc) + '%</td><td class="num">' + p.blunder.toFixed(1) + '</td></tr>').join('') + '</table></details></div>';
 }
 
 /* ----- one thing to work on ----- */
