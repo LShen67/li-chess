@@ -3,6 +3,8 @@
 import { Chess } from './vendor/chess.js';
 import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initHunt } from './hunt.js';
+import { trendCard, pickFocus, THEMES } from './trends.js';
+import { strength } from './pace.js';
 import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE } from './sync.js';
 import qrcode from './vendor/qrcode.js';
 import { crewSize, cores, share } from './crew.js';
@@ -29,11 +31,11 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
-const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters']);   // what sync shares: not the tab, the sound or the engine
+const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus']);   // what sync shares: not the tab, the sound or the engine
 let sync = null, quiet = false;   // quiet: this change came from sync itself
 const changed = (k) => { if (sync && !quiet && SHARED.has(k)) sync.soon(); };
 const keyFor = (k, id = WHO) => (PERSONAL.has(k) && id ? k + '@' + id : k);
@@ -294,27 +296,73 @@ function renderReport(games) {
   h += '<div class="card"><h3>How games end</h3><table><tr><td>Wins</td><td>' + how('win') + '</td></tr><tr><td>Losses</td><td>' + how('loss') + '</td></tr><tr><td>Draws</td><td>' + how('draw') + '</td></tr></table>' +
     (withClock.length ? '<p class="note">Short of time (under 10% of your clock) in ' + lt.length + ' of ' + withClock.length + ' timed games; you scored ' + pct(tally(lt).score) + ' in those.</p>' : '') + '</div>';
   h += ratingCharts(games) + '</div>';
-  h += '<h2>Recent games</h2><div class="card" id="recentGames"></div>';
+  h = '<div id="focus"></div>' + h + '<div id="trend"></div><h2>Recent games</h2><div class="card" id="recentGames"></div>';
   el.innerHTML = h;
-  drawRecent();
+  reviewsChanged();
 }
 const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
+function trendTip(hit) {   // a point on either chart: say its numbers, and mark it on both
+  const card = hit.closest('.trend'), i = +hit.getAttribute('data-i');
+  card.querySelector('.tr-tip').textContent = card.getAttribute('data-tips').split('|')[i];
+  for (const svg of card.querySelectorAll('svg')) svg.querySelectorAll('.hit').forEach((x, k) => x.classList.toggle('on', k === i));
+}
+$('tab-report').addEventListener('mouseover', (e) => { const h = e.target.closest('.hit'); if (h) trendTip(h); });
 // The latest games, with how well the player did; those numbers come from the saved reviews
+const recent = { by: 'date', dir: -1, show: 15 };
 async function drawRecent(known) {
   const all = known || (await idb.get('reviews')) || { order: [], items: {} }, el = $('recentGames');
   if (!el || !review) return;
   const when = (t) => { const d = new Date(t); return d.getDate() + ' ' + MON[d.getMonth()] + (Date.now() - t < 330 * 864e5 ? '' : ' ' + String(d.getFullYear()).slice(2)); };
+  const find = review.finder(all), sideOf = (g) => (g.color === 'white' ? 'w' : 'b');
   const count = (n, kind) => (n ? '<span class="rv-k k-' + kind + '">' + n + '</span>' : '<span class="note">0</span>');
-  const tint = (a, quick) => '<span class="ac ac-' + accBand(a) + '"' + (quick ? ' title="Quick check only"' : '') + '>' + (quick ? '<i role="img" aria-label="Quick check only: ">⚡</i>' : '') + a + '%</span>', quick = review.quickOnes(all).length, time = quick ? review.upgradeTime(quick) : '', mine = GAMES.map((g) => { const id = review.savedId(all, g), t = id && all.items[id].tot; return t ? t[g.color === 'white' ? 'w' : 'b'].acc : null; }).filter((a) => a != null);
+  const tint = (a, quick) => '<span class="ac ac-' + accBand(a) + '"' + (quick ? ' title="Quick check only"' : '') + '>' + (quick ? '<i role="img" aria-label="Quick check only: ">⚡</i>' : '') + a + '%</span>', quick = review.quickOnes(all).length, time = quick ? review.upgradeTime(quick) : '', rated = GAMES.map((g) => { const id = find(g), t = id && all.items[id].tot && all.items[id].tot[sideOf(g)]; return t && t.acc != null ? { date: g.date, acc: t.acc, blunder: t.blunder || 0 } : null; }).filter(Boolean), mine = rated.map((x) => x.acc);
+  $('trend').innerHTML = trendCard(rated);
   const avg = mine.length ? Math.round(mine.reduce((a, b) => a + b, 0) / mine.length) : 0;
-  el.innerHTML = (mine.length > 1 ? '<p class="avg">Average accuracy ' + tint(avg) + ' over ' + many(mine.length) + ' reviewed</p>' : '') + (quick ? '<div class="quick"><span><b>⚡ Quick check only</b> on ' + many(quick) + ', so their numbers are less exact.</span><button type="button" class="btn" data-upgrade>Upgrade to Smart' + (time ? ' · about ' + time : '') + '</button></div>' : '') + '<table class="recent"><tr><th>Date</th><th>Played</th><th>Against</th><th>Result</th><th class="num">Accuracy</th><th class="num" title="Brilliant moves"><span class="rv-k k-brilliant" role="img" aria-label="Brilliant moves">!!</span></th><th class="num" title="Great moves"><span class="rv-k k-great" role="img" aria-label="Great moves">!</span></th><th class="num" title="Blunders"><span class="rv-k k-blunder" role="img" aria-label="Blunders">??</span></th></tr>' +
-    GAMES.slice(0, 15).map((g, i) => {
-      const id = review.savedId(all, g), t = id && all.items[id].tot && all.items[id].tot[g.color === 'white' ? 'w' : 'b'], link = (text) => '<button type="button" class="rg" data-game="' + i + '">' + text + '</button>';
+  // Sorted by whichever heading was tapped; games that have no such number yet always come last, and ties are newest first
+  const stat = (g) => { const id = find(g); return (id && all.items[id].tot && all.items[id].tot[sideOf(g)]) || {}; };
+  const value = { date: (g) => g.date, side: (g) => (g.color === 'white' ? 1 : 0), opp: (g) => g.oppRating, result: (g) => ({ win: 2, draw: 1, loss: 0 }[g.result]), acc: (g) => stat(g).acc, brilliant: (g) => stat(g).brilliant, great: (g) => stat(g).great, blunder: (g) => stat(g).blunder }[recent.by];
+  const rows = GAMES.map((g, i) => ({ g, i, v: value(g) })).sort((a, b) => (a.v == null) - (b.v == null) || (a.v == null ? 0 : (a.v - b.v) * recent.dir) || b.g.date - a.g.date);
+  const head = (k, text, cls, name) => '<th class="' + (cls || '') + '" aria-sort="' + (recent.by === k ? (recent.dir > 0 ? 'ascending' : 'descending') : 'none') + '"><button type="button" class="so" data-sort="' + k + '"' + (name ? ' aria-label="' + name + '" title="' + name + '"' : '') + '>' + text + '</button></th>';
+  el.innerHTML = (mine.length > 1 ? '<p class="avg">Average accuracy ' + tint(avg) + ' over ' + many(mine.length) + ' reviewed</p>' : '') + (quick ? '<div class="quick"><span><b>⚡ Quick check only</b> on ' + many(quick) + ', so their numbers are less exact.</span><button type="button" class="btn" data-upgrade>Upgrade to Smart' + (time ? ' · about ' + time : '') + '</button></div>' : '') + '<table class="recent"><tr>' + head('date', 'Date') + head('side', 'Played') + head('opp', 'Against') + head('result', 'Result') + head('acc', 'Accuracy', 'num') + ['brilliant', 'great', 'blunder'].map((k) => head(k, '<span class="rv-k k-' + k + '">' + { brilliant: '!!', great: '!', blunder: '??' }[k] + '</span>', 'num', { brilliant: 'Brilliant moves', great: 'Great moves', blunder: 'Blunders' }[k])).join('') + '</tr>' +
+    rows.slice(0, recent.show).map(({ g, i }) => {
+      const id = find(g), t = id && all.items[id].tot && all.items[id].tot[sideOf(g)], link = (text) => '<button type="button" class="rg" data-game="' + i + '">' + text + '</button>';
       return '<tr><td>' + when(g.date) + '</td><td class="side"><img src="pieces/' + (g.color === 'white' ? 'w' : 'b') + 'K.svg" alt="" width="20" height="20">' + (g.color === 'white' ? 'White' : 'Black') + '</td><td>' + esc(short(g)) + '</td><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener" class="' + (g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : '') + '">' + { win: 'Won', loss: 'Lost', draw: 'Draw' }[g.result] + '</a></td>' +
         (t ? '<td class="num">' + link(t.acc == null ? 'Open' : tint(t.acc, all.items[id].depth < SMART)) + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.great, 'great') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="4">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
-    }).join('') + '</table>' + (mine.length ? '<p class="bands">' + BANDS.map(([, c, text]) => '<span class="ac ac-' + c + '">' + text + '</span>').join('') + '</p>' : '') + '<p class="note"><b>!!</b> brilliant moves, <b>!</b> great moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
+    }).join('') + '</table>' + (rows.length > recent.show ? '<button type="button" class="btn ghost" data-more style="margin-top:10px">Show more (' + (rows.length - recent.show) + ')</button>' : '') + (mine.length ? '<p class="bands">' + BANDS.map(([, c, text]) => '<span class="ac ac-' + c + '">' + text + '</span>').join('') + '</p>' : '') + '<p class="note">Tap a heading to sort, and again to turn it round. <b>!!</b> brilliant moves, <b>!</b> great moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
+}
+// This week's one thing to work on, with three puzzles of that kind from the player's own games
+function drawFocus() {
+  const el = $('focus');
+  if (!el) return;
+  const big = [], recent = GAMES.filter((g) => ANALYSIS[g.id]).slice(0, 30), fits = (g, m) => ({ ...m, taken: /x/.test(g.moves[m.ply + 1] || '') });
+  for (const g of recent) for (const m of ANALYSIS[g.id].mistakes) if (m.mateMissed || (m.kind !== 'inaccuracy' && m.before >= 35)) big.push(fits(g, m));
+  const old = store.get('focus', null), f = pickFocus(big, PUZZLES.map((p) => ({ id: p.id, m: fits(p.g, p.m) })), SOLVED, old);
+  if (f && f !== old) store.set('focus', f);
+  if (!f) { el.innerHTML = ''; return; }
+  const [, , say2, tip] = THEMES[f.theme], did = f.ids.filter((id) => SOLVED[id]).length;
+  el.innerHTML = '<h2>This week\'s one thing</h2><div class="card focus"><p class="fo-say"><b>' + f.n + ' of your ' + f.of + ' big mistakes ' + say2 + '.</b> ' + tip + '</p><div class="row">' +
+    f.ids.map((id, i) => '<button type="button" class="btn' + (SOLVED[id] ? ' ghost' : '') + '" data-focus="' + esc(id) + '">' + (SOLVED[id] ? '✓ ' : '') + 'Puzzle ' + (i + 1) + '</button>').join('') + '</div><p class="note">' + (did === f.ids.length ? 'All done for this week. Well played! A new one comes on Monday.' : 'From your own games. ' + (did ? did + ' of ' + f.ids.length + ' solved.' : 'A new one comes every Monday.')) + '</p></div>';
+}
+function openPuzzle(id) {
+  if ($('pFilter')) $('pFilter').value = 'all';
+  pIndex = Math.max(0, PUZZLES.findIndex((p) => p.id === id));
+  openTab('puzzles');
+  renderPuzzles();
+  window.scrollTo(0, 0);
 }
 $('tab-report').addEventListener('click', (e) => {
+  const fo = e.target.closest('[data-focus]'), hit = e.target.closest('.hit');
+  if (fo) { openPuzzle(fo.getAttribute('data-focus')); return; }
+  if (hit) { trendTip(hit); return; }
+  const so = e.target.closest('[data-sort]');
+  if (so) {   // the first tap puts the newest or highest on top; another turns it round
+    const k = so.getAttribute('data-sort');
+    if (recent.by === k) recent.dir = -recent.dir; else { recent.by = k; recent.dir = -1; }
+    recent.show = 15;
+    drawRecent().then(() => { const b = document.querySelector('[data-sort="' + k + '"]'); if (b) b.focus({ preventScroll: true }); });
+    return;
+  }
+  if (e.target.closest('[data-more]')) { recent.show += 30; drawRecent(); return; }
   if (e.target.closest('[data-upgrade]')) { openTab('review'); window.scrollTo(0, 0); review.upgrade(); return; }
   const b = e.target.closest('[data-game]'), g = b && GAMES[+b.getAttribute('data-game')];
   if (!g) return;
@@ -439,6 +487,10 @@ async function analyseGame(g, engine, onPly, stopped) {
       onPly(i, fens.length);
     }
   }
+  return mistakesOf(g, fens, ucis, ev, best, g.evals ? 'lichess' : DEPTH);
+}
+// The player's mistakes in a game, from an evaluation of every position (White's side) and the best move in each
+function mistakesOf(g, fens, ucis, ev, best, depth) {
   const me = g.color === 'white' ? 'w' : 'b', mistakes = [];
   let thrown = false;
   for (let i = 0; i < ucis.length; i++) {
@@ -450,7 +502,54 @@ async function analyseGame(g, engine, onPly, stopped) {
     mistakes.push({ ply: i, san: g.moves[i], played: ucis[i], fen: fens[i], best: best[i], before: Math.round(before), after: Math.round(after),
       kind: drop >= 30 ? 'blunder' : drop >= 20 ? 'mistake' : 'inaccuracy', phase: phaseOf(fens[i], i), mateMissed, piece: /^[KQRBN]/.test(g.moves[i]) ? g.moves[i][0] : 'P' });
   }
-  return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth: g.evals ? 'lichess' : DEPTH };
+  return { plies: ucis.length, myMoves: Math.ceil((ucis.length - (me === 'w' ? 0 : 1)) / 2), mistakes, thrown, depth };
+}
+// A reviewed game needs no second check: its mistakes, puzzles and monsters come from the review, and again from a stronger one
+async function learnFrom(all) {
+  if (!review) return false;
+  const find = review.finder(all);
+  let n = 0;
+  for (const g of GAMES) {
+    const id = find(g), it = id && all.items[id], by = it ? strength(it) : 0;
+    if (!it || !it.ev || it.ev.length !== g.moves.length + 1 || (ANALYSIS[g.id] && (ANALYSIS[g.id].by || 0) >= by)) continue;
+    const { fens, ucis } = positions(g.moves);
+    ANALYSIS[g.id] = { ...mistakesOf(g, fens, ucis, it.ev.map((e, i) => (i < SKIP ? null : e)), it.info.map((x) => (x && x.lines[0] && x.lines[0].pv[0]) || null), it.depth), by };
+    if (++n % 8 === 0) await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
+  }
+  if (n) store.set('analysis', ANALYSIS);
+  return n > 0;
+}
+// Brilliant and great moves become trophies, which stay even when a review is cleared away to make room. Not from quick
+// checks, which can take an ordinary move for a great one.
+function awardTrophies(all) {
+  const mine = [$('cc').value, $('li').value].flatMap(accounts).map((x) => x.toLowerCase());
+  let n = 0;
+  for (const id of all.order) {
+    const it = all.items[id], me = it.meta.me, t = it.tot && it.tot[me];
+    if (!t || !t.gems || !t.gems.length || it.depth < SMART || !(it.meta.gid || mine.includes(String(me === 'w' ? it.meta.white : it.meta.black).toLowerCase()))) continue;
+    const todo = t.gems.filter(([ply, kind]) => { const have = TROPHIES[id + ':' + ply]; return !have || (have.kind === 'great' && kind === 'brilliant'); });
+    if (!todo.length) continue;
+    const { fens, ucis } = positions(it.moves);
+    for (const [ply, kind] of todo) { TROPHIES[id + ':' + ply] = { kind, fen: fens[ply], uci: ucis[ply], san: it.moves[ply], color: me === 'w' ? 'white' : 'black', opp: (me === 'w' ? it.meta.blackElo : it.meta.whiteElo) || null, date: it.meta.date || '', move: Math.floor(ply / 2) + 1 }; n++; }
+  }
+  if (n) store.set('trophies', TROPHIES);
+  return n > 0;
+}
+// Whenever the saved reviews change, everything that is drawn from them follows
+let taking = null, puzzlesOld = false;
+async function reviewsChanged(known) {
+  const all = known || (await idb.get('reviews')) || { order: [], items: {} };
+  drawRecent(all);
+  if (taking) { taking = all; return; }   // one at a time; the latest goes next
+  taking = all;
+  for (let now = null; now !== taking;) {
+    now = taking;
+    const won = awardTrophies(now), learnt = await learnFrom(now);
+    if (learnt) { renderMistakes(); if ($('tab-puzzles').classList.contains('on')) puzzlesOld = true; else renderPuzzles(); }   // not in the middle of a puzzle
+    if ((won || learnt) && hunt) hunt.draw();
+  }
+  taking = null;
+  drawFocus();
 }
 
 /* ---------------- Phone power ---------------- */
@@ -529,7 +628,7 @@ async function analyseRecent(next) {   // next: the latest so many that haven't 
       const res = await analyseGame(g, engine, (i, total) => { part[k] = Math.min(0.99, i / total); show(); }, () => stopFlag);
       if (!res) return;
       part[k] = 1;
-      ANALYSIS[g.id] = res;
+      if (!(ANALYSIS[g.id] && ANALYSIS[g.id].by)) ANALYSIS[g.id] = res;   // unless it was reviewed meanwhile
       store.set('analysis', ANALYSIS);
       show();
       renderMistakes();
@@ -551,7 +650,7 @@ async function analyseRecent(next) {   // next: the latest so many that haven't 
 /* ---------------- Puzzles from your own games ---------------- */
 
 let PUZZLES = [], pIndex = 0, pState = null, checker = null;
-const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {});
+const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {}), TROPHIES = store.get('trophies', {});
 function buildPuzzles() {
   const out = [];
   for (const g of GAMES) {
@@ -694,10 +793,10 @@ function solved(text) {
 /* ---------------- Start-up ---------------- */
 
 let review = null;
-try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: drawRecent }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
+try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: reviewsChanged }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null;
 try {
-  hunt = initHunt({ $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
+  hunt = initHunt({ $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS, trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }
@@ -756,6 +855,8 @@ function openTab(name) {
   for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x.getAttribute('data-tab') === name);
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === 'tab-' + name);
   document.body.classList.toggle('hunting', name === 'hunt');   // the hunt keeps the screen simple
+  if (name === 'puzzles' && puzzlesOld) { puzzlesOld = false; renderPuzzles(); }
+  if (name === 'report') drawFocus();
   if (name === 'review' && review) review.shown();
   if (name === 'hunt' && hunt) hunt.draw();
 }
@@ -889,12 +990,12 @@ sync = initSync({
     savePeople();
     drawPeople();
   },
-  progress: (id) => (id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS } } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id) }),
+  progress: (id) => (id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id) }),
   setProgress(id, x, merge) {
     const all = merge(sync.api.progress(id), x);   // something may have been added here while the other device's was arriving
     quiet = true;
-    if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
-    for (const k of ['user', 'solved', 'analysis', 'monsters']) if (all[k]) store.set(k, all[k], id);
+    if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); Object.assign(TROPHIES, all.trophies); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
+    for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus']) if (all[k]) store.set(k, all[k], id);
     quiet = false;
     if (id === WHO) redraw();
   },

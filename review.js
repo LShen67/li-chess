@@ -340,17 +340,18 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   // Each side's accuracy, brilliant and great moves and blunders, kept with the review for the list of recent games
   function totals(r) {
     const acc = r.ev.every(Boolean) ? accuracy(r.ev) : null, n = (side, kind) => r.cls.filter((c, i) => c && c.kind === kind && r.played[i].color === side).length;
-    const one = (side) => ({ acc: acc && acc[side] != null ? Math.round(acc[side]) : null, brilliant: n(side, 'brilliant'), great: n(side, 'great'), blunder: n(side, 'blunder') });
+    const one = (side) => ({ acc: acc && acc[side] != null ? Math.round(acc[side]) : null, brilliant: n(side, 'brilliant'), great: n(side, 'great'), blunder: n(side, 'blunder'),
+      gems: r.cls.flatMap((c, i) => (c && r.played[i].color === side && (c.kind === 'brilliant' || c.kind === 'great') ? [[i, c.kind]] : [])) });
     return { w: one('w'), b: one('b') };
   }
   // Reviews saved before there were summaries and totals get theirs, quietly, once
   async function writeTales() {
-    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null || !all.items[id].tot || all.items[id].tot.w.great == null) : [];
+    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null || !all.items[id].tot || !all.items[id].tot.w.gems) : [];
     if (!todo.length || batch || (R && !R.done)) return;
     const done = {};
     for (const id of todo) {
       const it = all.items[id], r = await prepare(it.moves, it.meta, it.clocks);
-      if (r.error) { done[id] = { sum: '', tot: { w: { great: 0 }, b: { great: 0 } } }; continue; }
+      if (r.error) { done[id] = { sum: '', tot: { w: { great: 0, gems: [] }, b: { great: 0, gems: [] } } }; continue; }
       r.ev = it.ev; r.info = it.info;
       for (let i = 0; i < r.played.length; i++) label(i, r);
       done[id] = { sum: it.sum == null ? tale(r) : it.sum, tot: totals(r) };
@@ -385,9 +386,14 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     fillPick(all);
     api.saved(all);
   }
-  const savedId = (all, g) => all.order.find((id) => all.items[id].meta.gid === g.id) || all.order.find((id) => all.items[id].moves.length === g.moves.length && all.items[id].moves.join(' ') === g.moves.join(' '));   // the second for games pasted in
+  // Finds the saved review of a loaded game: by its id, or by its moves for one that was pasted in
+  function finder(all) {
+    const ids = {}, lines = {};
+    for (const id of all.order) { const it = all.items[id]; if (it.meta.gid) ids[it.meta.gid] = ids[it.meta.gid] || id; const k = it.moves.join(' '); lines[k] = lines[k] || id; }
+    return (g) => ids[g.id] || lines[g.moves.join(' ')];
+  }
   async function openGame(g) {   // its saved review, or a new one
-    const all = (await idb.get('reviews')) || { order: [], items: {} }, id = savedId(all, g);
+    const all = (await idb.get('reviews')) || { order: [], items: {} }, id = finder(all)(g);
     if (id) open(id); else fromGame(g);
   }
   async function open(id) {
@@ -772,5 +778,5 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' as ' + g.color + ' v ' + esc(api.short(g)) + ' · ' + esc(g.opening) + '</option>').join('');
   }
   recent().then(() => setTimeout(writeTales, 1500));
-  return { fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, savedId, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, finder, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

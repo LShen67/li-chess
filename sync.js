@@ -16,11 +16,19 @@ function print(o) {   // a short fingerprint of some data
 const later = (a, b) => (!a ? b : !b ? a : (a.at || 0) !== (b.at || 0) ? ((a.at || 0) > (b.at || 0) ? a : b) : stable(a) >= stable(b) ? a : b);
 const union = (a, b, pick) => { const out = { ...(a || {}) }; for (const k of Object.keys(b || {})) out[k] = k in out ? pick(out[k], b[k]) : b[k]; return out; };
 const first = (a, b) => (stable(a) >= stable(b) ? a : b);
+// A monster caught on two devices: the best stars, the first catch, and whichever device met it last says when it is due back
+function oneMonster(x, y) {
+  const split = ({ stars, at, seen, lvl, due, ...core }) => core, turn = (m) => [m.seen || 0, m.lvl || 0, m.due || 0];
+  const p = turn(x), q = turn(y), i = [0, 1, 2].find((k) => p[k] !== q[k]), t = i == null || p[i] > q[i] ? p : q;
+  return { ...first(split(x), split(y)), stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15), ...(t[0] ? { seen: t[0], lvl: t[1], due: t[2] } : {}) };
+}
 export const mergeProgress = (a, b) => ({
   user: later(a.user, b.user) || null,
   solved: union(a.solved, b.solved, (x, y) => Math.min(x, y)),
-  analysis: union(a.analysis, b.analysis, first),
-  monsters: union(a.monsters, b.monsters, (x, y) => ({ ...first(x, y), stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15) })),
+  analysis: union(a.analysis, b.analysis, (x, y) => ((x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : first(x, y))),   // from the stronger check
+  monsters: union(a.monsters, b.monsters, oneMonster),
+  trophies: union(a.trophies, b.trophies, first),
+  focus: !a.focus || !b.focus ? a.focus || b.focus || null : a.focus.week !== b.focus.week ? (a.focus.week > b.focus.week ? a.focus : b.focus) : a.focus.at !== b.focus.at ? (a.focus.at < b.focus.at ? a.focus : b.focus) : first(a.focus, b.focus),   // this week's; the first device to choose decides
 });
 export const mergeGames = (a, b) => later(a, b) || null;
 // When two players turn out to be one person, their accounts and loaded games are put together, not just the latest kept
@@ -38,7 +46,7 @@ export const gatherGames = (a, b) => together(a, b, (top, low) => {
   return add.length ? { games: [...top.games, ...add].sort((x, y) => y.date - x.date) } : null;
 });
 export function mergeReviews(a, b) {
-  const rank = (r) => [strength(r), (r.sum ? 1 : 0) + (!r.tot ? 0 : r.tot.w && r.tot.w.great != null ? 2 : 1), r.at || 0];
+  const rank = (r) => [strength(r), (r.sum ? 1 : 0) + (!r.tot ? 0 : r.tot.w && r.tot.w.gems ? 3 : r.tot.w && r.tot.w.great != null ? 2 : 1), r.at || 0];
   const items = union(a && a.items, b && b.items, (x, y) => { const p = rank(x), q = rank(y); for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return p[i] > q[i] ? x : y; return first(x, y); });
   const order = Object.keys(items).sort((x, y) => (items[y].at || 0) - (items[x].at || 0) || (x < y ? -1 : 1)).slice(0, KEEP);
   return { order, items: Object.fromEntries(order.map((id) => [id, items[id]])) };

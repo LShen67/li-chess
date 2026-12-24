@@ -33,6 +33,12 @@ export function initHunt(api) {
     return { free, show };
   }
   const total = () => Object.keys(caught).length;
+  // A caught monster slips out again after 3 days, then 10, 30 and 90 (spaced practice: a move found again later is a move
+  // remembered). It still counts as caught, with its stars. After the fourth time it is a friend for good.
+  const DAY = 864e5, GAPS = [3, 10, 30, 90], friend = (c) => (c.lvl || 0) >= GAPS.length, dueOf = (c) => (friend(c) ? Infinity : c.due || c.at + GAPS[0] * DAY);
+  const isOut = (id) => !!caught[id] && dueOf(caught[id]) <= Date.now();
+  const escaped = () => Object.keys(caught).filter(isOut).sort((a, b) => dueOf(caught[a]) - dueOf(caught[b])).map((id) => ({ id, ...caught[id], back: true }));
+  const trophies = () => Object.entries(api.trophies).map(([id, t]) => ({ id, ...t })).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.move - a.move));
   function rank() {
     const n = total(); let k = 0;
     while (k + 1 < RANKS.length && n >= RANKS[k + 1][0]) k++;
@@ -42,7 +48,7 @@ export function initHunt(api) {
 
   function draw() {
     clearTimeout(timer);
-    if (page === 'fight') drawFight(); else if (page === 'album') drawAlbum(); else drawCave();
+    if (page === 'fight') drawFight(); else if (page === 'album') drawAlbum(); else if (page === 'shelf') drawShelf(); else if (page === 'trophy') drawTrophy(); else drawCave();
   }
   function top() {
     const r = rank(), n = total(), who = api.name();
@@ -50,24 +56,51 @@ export function initHunt(api) {
       '<div class="h-rank"><div class="h-badge" aria-hidden="true">' + r.icon + '</div><div><b>' + r.name + '</b><span>' + (r.next ? (r.next[0] - n) + ' more to be a ' + r.next[1] : 'You are the best there is!') + '</span><div class="h-track"><i style="width:' + Math.round(r.share * 100) + '%"></i></div></div></div>';
   }
   const mid = (id, mood, text, button) => '<div class="h-mid">' + drawMonster(id, 'big', mood) + '<p>' + text + '</p>' + (button || '') + '</div>';
-  const albumButton = () => (total() ? '<button class="h-btn sky" type="button" data-hunt="album">My monsters (' + total() + ')</button>' : '');
+  const albumButton = () => (total() ? '<button class="h-btn sky" type="button" data-hunt="album">My monsters (' + total() + ')</button>' : '') + (trophies().length ? '<button class="h-btn sky" type="button" data-hunt="shelf">🏆 Trophies (' + trophies().length + ')</button>' : '');
   function drawCave() {
-    const { free, show } = three(), checked = api.games().filter((g) => api.analysis()[g.id]).length, unchecked = api.games().filter((g) => !api.analysis()[g.id] && g.moves.length >= 10).length;
+    const { free, show: fresh } = three(), out2 = escaped(), one = out2.length ? out2[Math.floor(skip / 3) % out2.length] : null, show = !one ? fresh : fresh.length ? [one, ...fresh.slice(0, 2)] : out2.slice(0, 3), checked = api.games().filter((g) => api.analysis()[g.id]).length, unchecked = api.games().filter((g) => !api.analysis()[g.id] && g.moves.length >= 10).length;
     const more = (text) => '<button class="h-btn' + (text ? '' : ' sun') + '" type="button" data-hunt="search">' + (text || 'Find more') + '</button>';
     let h = top();
     if (api.busy()) h += '<div class="h-mid"><span class="h-look" aria-hidden="true">🔦</span><p id="huntStatus">Looking for monsters…</p></div>';
     else if (!api.games().length) h += mid('hello', '', 'Monsters hide in your own chess games! Ask a grown-up to load your games.', '<button class="h-btn" type="button" data-hunt="setup">Load my games</button>');
-    else if (!checked) h += mid('hello', 'cheeky', 'Shhh! Monsters are hiding in your games. Let\'s find them!', more('Start looking!'));
+    else if (!checked && !show.length) h += mid('hello', 'cheeky', 'Shhh! Monsters are hiding in your games. Let\'s find them!', more('Start looking!'));
     else if (!show.length) h += mid('hello', 'happy', (total() ? 'Wow! You caught them all!' : 'No monsters here. Well played!') + ' Play more games and new ones will move in.', '<div class="h-row">' + (unchecked ? more() : '') + albumButton() + '</div>');
     else {
-      h += '<h2 class="h-title">Which cave do you dare to open?</h2><div class="h-caves">' + show.map((x) => '<button type="button" class="h-cave" data-pick="' + esc(x.id) + '"><span class="h-hole">' + drawMonster(x.id, x.size, '') + '</span><span class="h-sign">' + nameOf(x.id) + '<small>' + (x.size === 'legend' ? '👑 ' : '') + moves(need(x)) + '</small></span></button>').join('') + '</div>' +
-        '<div class="h-row">' + (free.length > 3 ? '<button class="h-btn sun" type="button" data-hunt="swap">Other caves</button>' : unchecked ? more() : '') + albumButton() + '</div><p class="h-count">' + free.length + ' monster' + (free.length === 1 ? ' is' : 's are') + ' still hiding…</p>' + (free.length > 3 && unchecked && free.length < 10 ? '<div class="h-row">' + more() + '</div>' : '');
+      h += '<h2 class="h-title">Which cave do you dare to open?</h2><div class="h-caves">' + show.map((x) => '<button type="button" class="h-cave" data-pick="' + esc(x.id) + '"><span class="h-hole">' + drawMonster(x.id, x.size, '') + '</span><span class="h-sign">' + nameOf(x.id) + '<small>' + (x.back ? '<b class="h-back">It\'s back!</b> ' : '') + (x.size === 'legend' ? '👑 ' : '') + moves(need(x)) + '</small></span></button>').join('') + '</div>' +
+        '<div class="h-row">' + (free.length > 3 || out2.length > 1 ? '<button class="h-btn sun" type="button" data-hunt="swap">Other caves</button>' : unchecked ? more() : '') + albumButton() + '</div><p class="h-count">' + free.length + ' monster' + (free.length === 1 ? ' is' : 's are') + ' still hiding…' + (out2.length ? '<br>' + out2.length + (out2.length === 1 ? ' has' : ' have') + ' escaped and come back!' : '') + '</p>' + (free.length > 3 && unchecked && free.length < 10 ? '<div class="h-row">' + more() + '</div>' : '');
     }
     out.innerHTML = h;
   }
   function drawAlbum() {
     const list = Object.entries(caught).sort((a, b) => b[1].at - a[1].at), r = rank(), gap = r.next ? Math.min(r.next[0] - list.length, 6) : 0;
-    out.innerHTML = top() + '<h2 class="h-title">My monsters</h2><div class="h-album">' + list.map(([id, x]) => '<button type="button" class="h-pet" data-pick="' + esc(id) + '">' + drawMonster(id, x.size, 'happy') + '<span>' + nameOf(id) + '</span>' + stars(x.stars) + '</button>').join('') + '<div class="h-pet none" aria-hidden="true">?</div>'.repeat(gap) + '</div><p class="h-count">Tap a monster to play again and win more stars.</p><div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Back to the caves</button></div>';
+    out.innerHTML = top() + '<h2 class="h-title">My monsters</h2><div class="h-album">' + list.map(([id, x]) => '<button type="button" class="h-pet" data-pick="' + esc(id) + '">' + drawMonster(id, x.size, isOut(id) ? 'cheeky' : 'happy') + '<span>' + nameOf(id) + '</span>' + stars(x.stars) + (isOut(id) ? '<small class="h-back">It escaped!</small>' : friend(x) ? '<small>💛 Friend for good</small>' : '') + '</button>').join('') + '<div class="h-pet none" aria-hidden="true">?</div>'.repeat(gap) + '</div><p class="h-count">Tap a monster to play again and win more stars. Some slip out after a while: catch one five times and it\'s your friend for good.</p><div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Back to the caves</button></div>';
+  }
+
+  /* ----- the trophy shelf: his own brilliant and great moves ----- */
+  let trophy = null;
+  const cup = (kind, big) => '<svg class="cup' + (big ? ' big' : '') + '" viewBox="0 0 80 84" aria-hidden="true"><g fill="none" stroke="' + (kind === 'brilliant' ? '#D99A00' : '#8FA6AD') + '" stroke-width="6"><path d="M20 18H8c0 16 6 24 17 26M60 18h12c0 16-6 24-17 26"/></g><path d="M18 8h44v20c0 18-9 28-22 28S18 46 18 28z" fill="' + (kind === 'brilliant' ? '#FFC93C' : '#D5E3E6') + '"/><path d="M35 54h10v12H35z" fill="' + (kind === 'brilliant' ? '#D99A00' : '#8FA6AD') + '"/><rect x="22" y="65" width="36" height="12" rx="4" fill="' + (kind === 'brilliant' ? '#A86F00' : '#5F777E') + '"/><text x="40" y="38" text-anchor="middle" font-size="24" font-weight="700" fill="' + (kind === 'brilliant' ? '#5B3A00' : '#22424A') + '">' + (kind === 'brilliant' ? '!!' : '!') + '</text></svg>';
+  const dated = (d) => { const m = /^(\d+)-(\d+)-(\d+)$/.exec(d); return m ? +m[3] + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m[2] - 1] + ' ' + m[1] : ''; };
+  const TITLE = { brilliant: 'Brilliant', great: 'Great' };
+  function drawShelf() {
+    const list = trophies(), n = (k) => list.filter((t) => t.kind === k).length;
+    out.innerHTML = top() + '<h2 class="h-title">My trophies</h2><p class="h-count">' + ['brilliant', 'great'].filter(n).map((k) => n(k) + ' ' + k + ' move' + (n(k) === 1 ? '' : 's')).join(' and ') + ', all played by you!</p><div class="h-shelf">' +
+      list.map((t) => '<button type="button" class="h-cup" data-trophy="' + esc(t.id) + '">' + cup(t.kind) + '<b>' + esc(t.san) + '</b><small>' + TITLE[t.kind] + '</small></button>').join('') + '</div><p class="h-count">Tap a trophy to see your move again.</p><div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Back to the caves</button></div>';
+  }
+  function showTrophy(id) {
+    const t = trophies().find((x) => x.id === id);
+    if (!t) return;
+    clearTimeout(timer);
+    trophy = { t, played: false }; page = 'trophy';
+    drawTrophy();
+    window.scrollTo(0, 0);
+    timer = setTimeout(() => { if (page === 'trophy' && trophy && trophy.t === t) { trophy.played = true; drawTrophy(); play('move'); } }, 1100);
+  }
+  function drawTrophy() {
+    const { t, played } = trophy, c = new Chess(t.fen), from = t.uci.slice(0, 2), to = t.uci.slice(2, 4);
+    if (played) c.move({ from, to, promotion: t.uci[4] });
+    out.innerHTML = '<div class="h-fight"><div class="h-foe"><div>' + cup(t.kind, true) + '</div><div class="h-bubble ok" aria-live="polite"><em>' + TITLE[t.kind] + ' move ' + (t.kind === 'brilliant' ? '!!' : '!') + '</em>' + (played ? 'You played <b>' + esc(t.san) + '</b>. ' + (t.kind === 'brilliant' ? 'You offered a piece, and it worked!' : 'It was the only good move, and you found it!') : 'Remember this one? Watch…') + '</div></div>' +
+      '<div class="board" id="trophyBoard">' + boardHtml(c.fen(), t.color === 'black', null, null, played ? [from, to] : null, null) + '</div><p class="h-help">Move ' + t.move + (t.opp ? ', against a ' + esc(t.opp) + ' player' : '') + (dated(t.date) ? '<br>' + dated(t.date) : '') + '</p>' +
+      '<div class="h-row"><button class="h-btn sun" type="button" data-trophy="' + esc(t.id) + '">Watch again</button><button class="h-btn sky" type="button" data-hunt="shelf">My trophies</button></div></div>';
   }
 
   /* ----- the hunt itself ----- */
@@ -75,7 +108,7 @@ export function initHunt(api) {
   function begin(id) {
     const x = caught[id] ? { id, ...caught[id] } : all().find((y) => y.id === id);
     if (!x) return;
-    fight = { x, again: !!caught[id], fen: x.fen, sel: null, targets: null, last: null, hint: null, hints: 0, misses: 0, done: false, wait: false, mood: '', say: rhyme(x.id, x.san), cls: '', fresh: true, party: false };
+    fight = { x, again: !!caught[id], back: isOut(id), fen: x.fen, sel: null, targets: null, last: null, hint: null, hints: 0, misses: 0, done: false, wait: false, mood: '', say: isOut(id) ? 'Hee hee, I escaped! Do you still remember how to catch me?' : rhyme(x.id, x.san), cls: '', fresh: true, party: false };
     const f = fight, p = x.prev || api.before(x.id);
     // The first move is the one missed in the game; for the bigger monsters the engine's best answer follows, and then the next
     f.goal = { fen: x.fen, best: x.best, played: x.played, before: x.before, mateMissed: x.mateMissed }; f.step = 1; f.most = 0; f.need = need(x);
@@ -99,7 +132,7 @@ export function initHunt(api) {
   function party() {
     const f = fight, x = f.x;
     return '<div class="h-party" role="dialog" aria-label="Caught"><div class="confetti" aria-hidden="true">' + Array.from({ length: 26 }, (_, i) => '<i style="--x:' + (i * 3.9) + '%;--d:-' + (i * 7 % 26) * 100 + 'ms;--c:' + ['#FFC93C', '#1FC7C1', '#FF9A73', '#FFFFFF', '#0FA3A8'][i % 5] + '"></i>').join('') + '</div>' +
-      '<div class="h-win">' + drawMonster(x.id, x.size, 'happy') + '<h2>' + (f.again ? 'You did it again!' : 'Caught!') + '</h2>' + stars(f.stars) + '<p>' + esc(f.why) + '</p><p>' + (f.again ? nameOf(x.id) + ' is impressed.' : nameOf(x.id) + ' is yours!') + '</p>' + (f.up ? '<p class="up">New badge: ' + rank().icon + ' ' + f.up + '!</p>' : '') +
+      '<div class="h-win">' + drawMonster(x.id, x.size, 'happy') + '<h2>' + (f.back ? 'Caught again!' : f.again ? 'You did it again!' : 'Caught!') + '</h2>' + stars(f.stars) + '<p>' + esc(f.why) + '</p><p>' + (f.back ? (friend(caught[x.id]) ? nameOf(x.id) + ' is your friend for good! 💛' : 'It won\'t get out again for a while.') : f.again ? nameOf(x.id) + ' is impressed.' : nameOf(x.id) + ' is yours!') + '</p>' + (f.up ? '<p class="up">New badge: ' + rank().icon + ' ' + f.up + '!</p>' : '') +
       '<div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Hunt again!</button><button class="h-btn sky" type="button" data-hunt="album">My monsters</button></div></div></div>';
   }
   function board() { const f = fight; $('huntBoard').innerHTML = boardHtml(f.fen, f.x.color === 'black', f.sel, f.targets, f.last, f.hint); }
@@ -169,8 +202,10 @@ export function initHunt(api) {
     const f = fight, x = f.x, before = rank().name, had = caught[x.id];
     f.done = true; f.wait = false;
     f.stars = f.most >= 2 ? 1 : f.most === 1 || f.misses > f.need ? 2 : 3;
-    const { id, again, ...keep } = x;
-    caught[id] = { ...keep, stars: Math.max(f.stars, had ? had.stars : 0), at: had ? had.at : Date.now() };
+    const { id, again, back, ...keep } = x, t = Date.now(), struggled = f.most >= 2;   // the clues showed him which piece, or more: see it again soon
+    let lvl = had ? had.lvl || 0 : 0, due = had && !friend(had) ? dueOf(had) : t + GAPS[0] * DAY;
+    if (f.back) { if (!struggled) lvl++; due = lvl >= GAPS.length ? 0 : t + (struggled ? GAPS[0] : GAPS[lvl]) * DAY; }
+    caught[id] = { ...keep, stars: Math.max(f.stars, had ? had.stars : 0), at: had ? had.at : t, lvl, due, seen: f.back || !had ? t : had.seen || had.at };
     store.set('monsters', caught);
     api.solved(id);
     const now = rank().name;
@@ -203,8 +238,9 @@ export function initHunt(api) {
   }
 
   out.onclick = (e) => {
-    const sq = e.target.closest('[data-sq]'), pick = e.target.closest('[data-pick]'), b = e.target.closest('[data-hunt]');
-    if (sq) { tap(sq.getAttribute('data-sq')); return; }
+    const sq = e.target.closest('[data-sq]'), pick = e.target.closest('[data-pick]'), won = e.target.closest('[data-trophy]'), b = e.target.closest('[data-hunt]');
+    if (won) { showTrophy(won.getAttribute('data-trophy')); return; }
+    if (sq) { if (page === 'fight') tap(sq.getAttribute('data-sq')); return; }
     if (pick) { begin(pick.getAttribute('data-pick')); return; }
     if (!b) return;
     const what = b.getAttribute('data-hunt');
@@ -214,7 +250,7 @@ export function initHunt(api) {
     else if (what === 'hint') clue();
     else if (what === 'search') { api.search(); draw(); }
     else if (what === 'setup') api.setup();
-    else { page = what; fight = null; draw(); window.scrollTo(0, 0); }
+    else { clearTimeout(timer); page = what; fight = trophy = null; draw(); window.scrollTo(0, 0); }
   };
   return { draw: () => { if (page !== 'fight') draw(); }, progress: (did, n) => { const s = $('huntStatus'); if (s) s.textContent = 'Looking for monsters… ' + did + ' of ' + n + ' games'; } };
 }
