@@ -49,3 +49,5 @@ How a tactical target is found (`tactics.js`): it plays the engine's line throug
 Time estimates (`pace.js`) come from what the engine really took on this device, and allow for engines slowing each other down side by side. No position gets more than about eight times the usual: in a hopelessly won one the engine can get lost for minutes, long after it knows the answer.
 
 Two rates sum up the seven targets, on the Report, in the charts and on the coach's page. Catch rate: chances found out of all that mattered. Giveaway rate: chances given away divided by the games analysed (`point` in `history.js`, `tally` in `coach.js`).
+
+The charts take every analysed game in sets of 20 (`setSize` in `history.js`), as ten hold too few chances to say much; with fewer than 30 games the sets are of ten. The words beside them compare the same last two sets the charts end with.
