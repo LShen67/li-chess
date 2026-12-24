@@ -20,6 +20,7 @@
 .h-btn.sun { background: #FFD24A; color: #4A3000; } .h-btn.sky { background: #C4F5EF; color: #0A4048; } .h-btn:active { transform: translateY(3px); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .2); } .h-btn:disabled { opacity: .45; }
 .h-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 16px; } .h-row .h-btn { flex: 1 1 130px; max-width: 300px; }
 .h-count { text-align: center; margin: 14px 0 0; font-size: 16px; color: #C8F4EF; }
+.h-whose { display: flex; gap: 8px; margin: 14px 0 0; } .h-who { flex: 1; min-height: 46px; border: 0; border-radius: 16px; background: #0C5F69; color: #C8F4EF; font: 600 17px/1.1 "Fredoka", system-ui, sans-serif; } .h-who.on { background: #FFD24A; color: #4A3000; } .h-fresh { margin: 14px 0 0; padding: 10px 14px; border-radius: 16px; background: #C4F5EF; color: #0A4048; text-align: center; font-size: 17px; }
 /* three caves */
 .h-caves { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .h-cave { border: 0; padding: 0; background: none; color: #fff; font: inherit; display: flex; flex-direction: column; align-items: center; }

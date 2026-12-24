@@ -322,7 +322,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     stayAwake(false);
     status(R.first ? 'Stopped during the closer look. The quick check is still here to read, but isn\'t saved.' : 'Stopped before the end, so this review isn\'t saved.');
   }
-  function status(text, share) { $('rvStatus').textContent = (batch ? batch.say : '') + text; if (share != null) $('rvBar').style.width = Math.round(share * 100) + '%'; }
+  function status(text, share) { if (api.said) api.said((batch ? batch.say : '') + text, share); $('rvStatus').textContent = (batch ? batch.say : '') + text; if (share != null) $('rvBar').style.width = Math.round(share * 100) + '%'; }
 
   const bestAt = (r, i) => { const l = r.info[i] && r.info[i].lines[0]; return l && l.pv && l.pv.length ? sanLine(r.fens[i], l.pv, 1).replace(/^\d+(\.|…) /, '') : ''; };
   const tale = (r) => { try { return story(r, (i) => bestAt(r, i)); } catch (e) { return ''; } };   // the game in a sentence or two
@@ -452,6 +452,12 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     for (const id of quickOnes(all)) { const it = all.items[id], r = await prepare(it.moves, it.meta, it.clocks); if (!r.error) todo.push(r); }
     if (todo.length) await runAll(todo, SMART, 'tap Upgrade on the Report tab to carry on');
   }
+  async function reviewGames(list) {   // smart reviews of these games, for Check new games; returns how many were done
+    if (!(await engineReady())) return 0;
+    const todo = [];
+    for (const g of list) { const r = await prepare(...argsOf(g)); if (!r.error && r.played.length > 1) todo.push(r); }
+    return todo.length ? (await runAll(todo, SMART, 'tap Check new games to carry on')) || 0 : 0;
+  }
   async function runAll(todo, depth, again) {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear them
     const mine = {}, size = todo.reduce((t, r) => t + r.fens.length, 0), t0 = Date.now();
@@ -467,14 +473,15 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       did += r.fens.length;
       saved++;
     }
-    if (batch !== mine) return;
+    if (batch !== mine) return saved;
     batch = null;
-    if (last.failed) { $('rvStatus').textContent += ' ' + saved + ' of ' + todo.length + ' games are saved.'; return; }
-    if (R !== last) return;   // another game was opened meanwhile: leave its own message
+    if (last.failed) { $('rvStatus').textContent += ' ' + saved + ' of ' + todo.length + ' games are saved.'; return saved; }
+    if (R !== last) return saved;   // another game was opened meanwhile: leave its own message
     const games = (k) => k + ' game' + (k === 1 ? '' : 's');
     status(saved === todo.length ? games(saved) + ' reviewed and saved on this device. Read them any time from the list above, even offline.'
       : last.done ? 'This device ran out of room after ' + games(saved) + '; those are saved.' : 'Stopped. ' + games(saved) + ' of ' + todo.length + ' saved; ' + again + '.', saved / todo.length);
     $('rvSetup').classList.remove('folded');
+    return saved;
   }
   async function fromPgn() {
     let text = $('rvPgn').value.trim();
@@ -697,6 +704,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   async function engineBox(message) {
     const kind = wanted(), stored = await haveFull();
     $('rvEngine').value = kind;
+    if (kind === 'full' && !stored) $('rvAdv').open = true;
     $('rvEngineBox').hidden = kind === 'lite' && !stored && !message;
     $('rvEngineGet').hidden = kind !== 'full' || stored;
     $('rvEngineGet').textContent = loading ? 'Cancel' : 'Download 99 MB';
@@ -767,5 +775,5 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' as ' + g.color + ' v ' + esc(api.short(g)) + ' · ' + esc(g.opening) + '</option>').join('');
   }
   recent().then(() => setTimeout(writeTales, 1500));
-  return { fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, finder, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

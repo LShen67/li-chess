@@ -33,3 +33,5 @@ A reviewed game feeds everything else: its mistakes, puzzles and monsters come f
 `targets.js` says which of seven tactical targets a missed move was after: an unprotected piece, a weakly protected one, the king's danger zone, a pinned piece, forkable pieces, a royal line-up or a trapped piece. On 300 Lichess puzzles it had not been tuned on, its answer matched one of Lichess's own themes 88% of the time (forks 88%, pins 76%, skewers 96%, trapped pieces 70%, hanging pieces and mates 100%).
 
 The hunt limit (`limit.js`, off until a grown-up sets a password) closes the caves after a number of monsters in one go. Only a salted hash of the password is kept.
+
+Everyday use is one button, Check new games (`checkNew` in `app.js`): it fetches what was played since last time and gives the latest games a smart review. The app also does this by itself on opening, at most every half hour and for up to three games. Four tabs: Report, Practise (puzzles by target), Review and Hunt; everything else is behind the settings button. In the hunt a player can also catch the monsters in another player's games.

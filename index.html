@@ -45,7 +45,15 @@
   .btn.ghost { background: var(--tagbg); color: var(--accent); }
   .btn:disabled { opacity: .5; cursor: default; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .players { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+  .top { display: flex; align-items: center; gap: 10px; } .top h1 { margin: 0; line-height: 0; } .top .players { flex: 1; min-width: 0; }
+  .gear { border: 0; border-radius: 50%; width: 44px; height: 44px; display: grid; place-items: center; background: var(--card); color: var(--soft); flex: none; } .gear[aria-expanded=true] { background: var(--accent); color: var(--card); }
+  .setting .tabs, .setting .newbar, .setting .tab, .setting footer { display: none !important; } #settings { margin-top: 12px; } #settings > .card { margin-bottom: 12px; }
+  .newbar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; margin: 4px 0 10px; font-size: 14px; color: var(--soft); } .newbar .btn { padding: 9px 16px; font-size: 14px; } .newbar .progress { grid-column: 1 / -1; margin: 4px 0 0; height: 4px; } .newbar:not(.going) .progress, .newbar.off { display: none; }
+  .more { margin-top: 18px; } .more > summary { cursor: pointer; padding: 12px 0; color: var(--accent); font-weight: 600; } .more > summary + * { margin-top: 0; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 8px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; scrollbar-width: none; } .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 14px 0 9px; border: 0; border-radius: 21px; background: var(--card); color: var(--ink); font: 600 14px/1 "Inter", system-ui, sans-serif; } .chip.on { background: var(--accent); color: var(--card); } .chip.all { padding-left: 14px; } .chip span:last-child { opacity: .75; }
+  .aim { margin: 0 0 12px; font-size: 14px; }
+  .players { display: flex; flex-wrap: wrap; gap: 6px; }
   .player { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--card); color: var(--soft); font-weight: 600; font-size: 15px; }
   .player.on { background: var(--accent); color: var(--card); }
   .player.add { background: none; color: var(--accent); padding: 10px 8px; font-size: 14px; }
@@ -165,7 +173,7 @@
   .rv-mv { border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 600; padding: 6px 8px; border-radius: 8px; width: 100%; text-align: left; }
   .rv-mv.on { background: var(--tagbg); color: var(--accent); }
   .rv-how { margin-top: 14px; font-size: 14px; } .rv-how summary { cursor: pointer; font-weight: 600; color: var(--accent); } .rv-how ul { padding-left: 20px; } .rv-how li { margin: 4px 0; }
-  @media (max-width: 480px) { .tabs { gap: 4px; } .tabs button { font-size: 13px; padding: 11px 2px; } }
+  @media (max-width: 480px) { .tabs { gap: 6px; } .tabs button { font-size: 14px; padding: 11px 2px; } }
   footer { color: var(--soft); font-size: 13px; margin-top: 26px; }
   @media (max-width: 700px) { h1 { font-size: 28px; } .stat b { font-size: 21px; } }
 </style>
@@ -173,87 +181,77 @@
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <div class="row" style="justify-content:space-between"><span></span><button class="btn ghost" type="button" id="install" hidden>Install as its own app</button></div>
-    <h1 class="brand"><img src="logo.svg" width="44" height="44" alt="">Li Chess</h1>
-    <p class="sub">Patterns across all your games, puzzles made from your own mistakes, and a move-by-move review of any game. No ads and no account: your games stay on this device, unless you turn on syncing between your own devices.</p>
+  <header class="top">
+    <h1><img src="logo.svg" width="36" height="36" alt="Li Chess"></h1>
+    <div class="players" id="players" role="group" aria-label="Whose games"></div>
+    <button type="button" class="gear" id="gear" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
   </header>
-
-  <div class="players" id="players" role="group" aria-label="Whose games"></div>
-  <section class="card" id="syncCard" style="margin-bottom:12px" hidden></section>
-  <section class="card" id="limitCard" style="margin-bottom:12px" hidden></section>
-  <section class="card" id="setupSummary" hidden>
-    <div class="row" style="justify-content:space-between"><span id="summaryText"></span><button class="btn ghost" type="button" id="change">Change or reload</button></div>
-  </section>
-  <section class="card" id="setupCard">
-    <p class="sub" style="margin:0 0 10px">Fill in one or both. Games from both sites go into one place for this player. More than one account on a site? Separate the names with a comma.</p>
-    <div class="setup">
-      <label>Chess.com username<input id="cc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
-      <label>Lichess username<input id="li" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
-      <label>Games to look at (rapid and classical, over 10 moves)<select id="max"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20">Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1,000</option><option value="m3">Last 3 months</option><option value="m6">Last 6 months</option></select></label>
-      <div><button class="btn" id="load" type="button">Load my games</button></div>
-    </div>
-    <p class="note" id="loadStatus" aria-live="polite"></p>
-    <button class="btn" type="button" id="liSign" style="margin-top:8px" hidden>Sign in with Lichess</button>
-    <p class="note row" id="liAccount" hidden><span id="liName"></span><button class="btn ghost" type="button" id="liOut">Sign out</button></p>
-  </section>
+  <div id="settings" hidden>
+    <section class="card"><h3 id="actsFor">Settings</h3><div class="players" id="playerActs"></div></section>
+    <section class="card" id="syncCard" hidden></section>
+    <section class="card" id="limitCard" hidden></section>
+    <section class="card" id="setupSummary" hidden>
+      <div class="row" style="justify-content:space-between"><span id="summaryText"></span><button class="btn ghost" type="button" id="change">Change or reload</button></div>
+    </section>
+    <section class="card" id="setupCard">
+      <p class="sub" style="margin:0 0 10px">Fill in one or both. Games from both sites go into one place for this player. More than one account on a site? Separate the names with a comma.</p>
+      <div class="setup">
+        <label>Chess.com username<input id="cc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
+        <label>Lichess username<input id="li" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"></label>
+        <label>Games to look at (rapid and classical, over 10 moves)<select id="max"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20">Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="300" selected>Last 300</option><option value="1000">Last 1,000</option><option value="m3">Last 3 months</option><option value="m6">Last 6 months</option></select></label>
+        <div><button class="btn" id="load" type="button">Load my games</button></div>
+      </div>
+      <p class="note" id="loadStatus" aria-live="polite"></p>
+      <button class="btn" type="button" id="liSign" style="margin-top:8px" hidden>Sign in with Lichess</button>
+      <p class="note row" id="liAccount" hidden><span id="liName"></span><button class="btn ghost" type="button" id="liOut">Sign out</button></p>
+    </section>
+    <p class="note">Li Chess finds the patterns in your games, turns your own mistakes into puzzles and monsters, and reviews any game move by move. No ads and no account: your games stay on this device, unless you turn on syncing between your own devices.</p>
+    <div class="row" style="justify-content:space-between"><button class="btn ghost" type="button" id="install" hidden>Install as its own app</button><button class="btn" type="button" id="setDone">Done</button></div>
+  </div>
 
   <nav class="tabs" aria-label="Sections">
     <button type="button" class="on" data-tab="report">Report</button>
-    <button type="button" data-tab="mistakes">Mistakes</button>
-    <button type="button" data-tab="puzzles">Puzzles</button>
+    <button type="button" data-tab="practise">Practise</button>
     <button type="button" data-tab="review">Review</button>
     <button type="button" data-tab="hunt">Hunt</button>
   </nav>
 
-  <section class="tab on" id="tab-report"><p class="empty">Enter a Chess.com and/or Lichess username and tap <b>Load my games</b>.</p></section>
+  <div class="newbar" id="newBar" hidden><span id="newSay" aria-live="polite"></span><button type="button" class="btn" id="newGo">Check new games</button><div class="progress"><i id="newDone"></i></div></div>
 
-  <section class="tab" id="tab-mistakes">
-    <div class="card">
-      <h3>Check your games with Stockfish</h3>
-      <p class="sub" style="margin:0 0 10px">Stockfish (the strongest free chess engine) runs on this device and checks every move of your most recent games. It finds blunders, missed mates and winning positions that slipped away, and turns them into puzzles.</p>
-      <div class="row">
-        <label style="min-width:180px">Games to check<select id="nAnalyse"><option value="5">Last 5</option><option value="10">Last 10</option><option value="20" selected>Last 20</option><option value="50">Last 50</option><option value="100">Last 100</option></select></label>
-        <label style="min-width:190px">Speed<select class="power"></select></label>
-        <button class="btn" id="analyse" type="button">Check my games</button>
-        <button class="btn ghost" id="stop" type="button" disabled>Stop</button>
-      </div>
-      <div class="progress"><i id="bar"></i></div>
-      <p class="note" id="anStatus" aria-live="polite">Games already checked are remembered, so you can stop and carry on later.</p>
-    </div>
-    <div id="mistakesOut"></div>
-  </section>
+  <section class="tab on" id="tab-report"><p class="empty">Tap the settings button at the top right, enter a Chess.com or Lichess username, and tap <b>Load my games</b>.</p></section>
 
   <section class="tab" id="tab-hunt"><div id="huntOut"></div></section>
 
-  <section class="tab" id="tab-puzzles"><div id="puzzleOut"><p class="empty">Puzzles appear here after <b>Check my games</b> on the Mistakes tab finds positions where a better move was there.</p></div></section>
+  <section class="tab" id="tab-practise"><div id="puzzleOut"><p class="empty">Puzzles from your own games appear here. Tap <b>Check new games</b> to find them.</p></div><div id="mistakesOut"></div></section>
 
   <section class="tab" id="tab-review">
     <div class="card" id="rvSetup">
       <div class="rv-fold row" style="justify-content:space-between"><span class="sub">Review a game move by move.</span><button class="btn ghost" type="button" id="rvAgain">Review another game</button></div>
       <div class="rv-form">
         <h3>Review a game move by move</h3>
-        <label>Paste a Lichess game link, or the game itself (PGN)<textarea id="rvPgn" rows="4" spellcheck="false" autocapitalize="off" placeholder='https://lichess.org/…   or   1. e4 c5 2. Nf3 …'></textarea></label>
-        <div class="row" style="margin-top:10px; align-items:flex-end">
+        <label id="rvPickWrap" hidden>One of your games<select id="rvPick"></select></label>
+        <label style="margin-top:12px">Or paste a Lichess link, or the game itself (PGN)<textarea id="rvPgn" rows="2" spellcheck="false" autocapitalize="off" placeholder='https://lichess.org/…   or   1. e4 c5 2. Nf3 …'></textarea></label>
+        <div class="row" style="margin-top:10px"><button class="btn" id="rvGo" type="button">Review this game</button></div>
+        <details class="more" id="rvAdv"><summary>Advanced: depth, engine and speed</summary>
+        <div class="row" style="align-items:flex-end">
           <label style="min-width:190px">How deep<select id="rvDepth"><option value="15">Smart (recommended)</option><option value="12">Quick</option><option value="16">Deep</option><option value="20">Deepest</option><option value="24">Maximum</option></select></label>
           <label style="min-width:230px">Engine<select id="rvEngine"><option value="lite">Standard (built in)</option><option value="full">Full strength (99 MB, once)</option></select></label>
           <label style="min-width:190px">Speed<select class="power"></select></label>
-          <button class="btn" id="rvGo" type="button">Review this game</button>
         </div>
         <p class="note" id="rvTimes"></p>
         <div class="row" id="rvEngineBox" style="margin-top:10px" hidden><span class="note" style="margin:0" id="rvEngineText" aria-live="polite"></span><button class="btn ghost" type="button" id="rvEngineGet">Download 99 MB</button><button class="btn ghost" type="button" id="rvEngineDrop">Remove it</button></div>
-        <label id="rvPickWrap" style="margin-top:12px" hidden>Or pick one<select id="rvPick"></select></label>
         <div id="rvManyWrap" style="margin-top:14px" hidden>
           <h3>Review several while the phone charges</h3>
           <div class="row" style="align-items:flex-end"><label style="min-width:190px">Which games<select id="rvMany"><option value="5">My last 5</option><option value="10" selected>My last 10</option><option value="20">My last 20</option><option value="50">My last 50</option></select></label>
           <button class="btn" type="button" id="rvManyGo">Review them all</button></div>
           <p class="note">Uses the depth, engine and speed above, and saves each game as it finishes. Keep Li Chess open on the screen until it's done.</p>
         </div>
+        </details>
         <div id="rvRecent" style="margin-top:14px"></div>
       </div>
       <div class="progress"><i id="rvBar"></i></div>
       <button class="btn ghost" type="button" id="rvStop" style="float:right; margin:8px 0 0 10px" hidden>Stop</button>
-      <p class="note" id="rvStatus" aria-live="polite">Stockfish checks every move on this device. "Fast" checks several positions at once; the phone may get warm, so plug it in for long reviews.</p>
+      <p class="note" id="rvStatus" aria-live="polite">Stockfish checks every move, on this device.</p>
     </div>
     <div id="rvOut" hidden>
       <p class="card" id="rvStory" style="margin:14px 0 0" hidden></p>
@@ -309,7 +307,7 @@
 </div>
 <script>
   // If the app can't start, say so where people look, rather than leaving a button that does nothing
-  function liChessTrouble(why) { if (!window.liChessStarted) { document.getElementById('loadStatus').textContent = 'Li Chess couldn\'t start on this device: ' + why + '. Close it and open it again; if this stays, update the browser.'; } }
+  function liChessTrouble(why) { if (!window.liChessStarted) { document.getElementById('settings').hidden = false; document.getElementById('loadStatus').textContent = 'Li Chess couldn\'t start on this device: ' + why + '. Close it and open it again; if this stays, update the browser.'; } }
   window.addEventListener('error', function (e) { if (e.target && e.target.tagName && e.target.tagName !== 'SCRIPT') { return; } liChessTrouble(e.message || 'a file didn\'t load'); }, true);
   setTimeout(function () { liChessTrouble('it is taking too long'); }, 15000);
 </script>

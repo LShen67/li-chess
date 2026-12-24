@@ -33,7 +33,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'guard', 'run', 'extra', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'guard', 'run', 'extra', 'checked', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
@@ -264,7 +264,7 @@ function insights(games, parts) {
   const lt = games.filter((g) => lowTime(g) === true), ok = games.filter((g) => lowTime(g) === false);
   if (lt.length >= 10 && ok.length >= 10 && tally(ok).score - tally(lt).score >= 0.15) out.push('When you get short of time you score ' + pct(tally(lt).score) + ', against ' + pct(tally(ok).score) + ' otherwise.');
   const quick = losses.filter((g) => g.moves.length <= 50 && g.how !== 'time' && g.how !== 'abandon');
-  if (losses.length >= 10 && quick.length / losses.length >= 0.3) out.push(pct(quick.length / losses.length) + ' of your losses are over within 25 moves: check the Mistakes tab for early blunders.');
+  if (losses.length >= 10 && quick.length / losses.length >= 0.3) out.push(pct(quick.length / losses.length) + ' of your losses are over within 25 moves: see Practise for early mistakes.');
   return out;
 }
 
@@ -290,7 +290,6 @@ function renderReport(games) {
       ops.map(([k, s]) => wdlRow(esc(k), s, (best && k === best[0] && rated.length > 1 ? '<span class="tag">best</span>' : '') + (worst && k === worst[0] && rated.length > 1 ? '<span class="tag">weakest</span>' : ''))).join('') + '</table></div>';
   }
   h += '</div><h2>Results</h2><div class="grid">';
-  h += '<div class="card"><h3>By time control</h3><table>' + wdlHead('') + [...groupBy(games, (g) => g.speed)].sort((a, b) => b[1].length - a[1].length).map(([k, v]) => wdlRow(SPEED[k] || esc(k), tally(v))).join('') + '</table></div>';
   h += '<div class="card"><h3>By opponent rating</h3><table>' + wdlHead('Opponent') + [['lower', 'Lower (100+ below)'], ['similar', 'Similar (within 100)'], ['higher', 'Higher (100+ above)']].filter(([k]) => vs[k]).map(([k, label]) => wdlRow(label, vs[k])).join('') + '</table></div>';
   const len = groupBy(games, (g) => (g.moves.length <= 50 ? 'Up to 25 moves' : g.moves.length <= 120 ? '26 to 60 moves' : 'Over 60 moves'));
   h += '<div class="card"><h3>By game length</h3><table>' + wdlHead('') + ['Up to 25 moves', '26 to 60 moves', 'Over 60 moves'].filter((k) => len.has(k)).map((k) => wdlRow(k, tally(len.get(k)))).join('') + '</table></div>';
@@ -299,8 +298,8 @@ function renderReport(games) {
   h += '<div class="card"><h3>How games end</h3><table><tr><td>Wins</td><td>' + how('win') + '</td></tr><tr><td>Losses</td><td>' + how('loss') + '</td></tr><tr><td>Draws</td><td>' + how('draw') + '</td></tr></table>' +
     (withClock.length ? '<p class="note">Short of time (under 10% of your clock) in ' + lt.length + ' of ' + withClock.length + ' timed games; you scored ' + pct(tally(lt).score) + ' in those.</p>' : '') + '</div>';
   h += ratingCharts(games) + '</div>';
-  h = '<div id="focus"></div>' + h + '<div id="trend"></div><h2>Recent games</h2><div class="card" id="recentGames"></div>';
-  el.innerHTML = h;
+  const open = !!el.querySelector('.more[open]');
+  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="trend"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
   reviewsChanged();
 }
 const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
@@ -331,7 +330,7 @@ async function drawRecent(known) {
       const id = find(g), t = id && all.items[id].tot && all.items[id].tot[sideOf(g)], link = (text) => '<button type="button" class="rg" data-game="' + i + '">' + text + '</button>';
       return '<tr><td>' + when(g.date) + '</td><td class="side"><img src="pieces/' + (g.color === 'white' ? 'w' : 'b') + 'K.svg" alt="" width="20" height="20">' + (g.color === 'white' ? 'White' : 'Black') + '</td><td>' + esc(short(g)) + '</td><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener" class="' + (g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : '') + '">' + { win: 'Won', loss: 'Lost', draw: 'Draw' }[g.result] + '</a></td>' +
         (t ? '<td class="num">' + link(t.acc == null ? 'Open' : tint(t.acc, all.items[id].depth < SMART)) + '</td><td class="num">' + count(t.brilliant, 'brilliant') + '</td><td class="num">' + count(t.great, 'great') + '</td><td class="num">' + count(t.blunder, 'blunder') + '</td>' : '<td class="num" colspan="4">' + link(id ? 'Open' : 'Review it') + '</td>') + '</tr>';
-    }).join('') + '</table>' + (rows.length > recent.show ? '<button type="button" class="btn ghost" data-more style="margin-top:10px">Show more (' + (rows.length - recent.show) + ')</button>' : '') + (mine.length ? '<p class="bands">' + BANDS.map(([, c, text]) => '<span class="ac ac-' + c + '">' + text + '</span>').join('') + '</p>' : '') + '<p class="note">Tap a heading to sort, and again to turn it round. <b>!!</b> brilliant moves, <b>!</b> great moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. To fill in several games at once, use Review them all in the Review tab.</p>';
+    }).join('') + '</table>' + (rows.length > recent.show ? '<button type="button" class="btn ghost" data-more style="margin-top:10px">Show more (' + (rows.length - recent.show) + ')</button>' : '') + (mine.length ? '<p class="bands">' + BANDS.map(([, c, text]) => '<span class="ac ac-' + c + '">' + text + '</span>').join('') + '</p>' : '') + '<p class="note">Tap a heading to sort, and again to turn it round. <b>!!</b> brilliant moves, <b>!</b> great moves, <b>??</b> blunders, by you, not your opponent. Tap an accuracy to see that review. Check new games reviews the ones still missing.</p>';
 }
 // This week's one thing to work on, with three puzzles of that kind from the player's own games
 function drawFocus() {
@@ -346,15 +345,17 @@ function drawFocus() {
     f.ids.map((id, i) => '<button type="button" class="btn' + (SOLVED[id] ? ' ghost' : '') + '" data-focus="' + esc(id) + '">' + (SOLVED[id] ? '✓ ' : '') + 'Puzzle ' + (i + 1) + '</button>').join('') + '</div><p class="note">' + (did === f.ids.length ? 'All done for this week. Well played! A new one comes on Monday.' : 'From your own games. ' + (did ? did + ' of ' + f.ids.length + ' solved.' : 'A new one comes every Monday.')) + ' <button type="button" class="linky" data-targets>See all seven targets</button></p></div>';
 }
 function openPuzzle(id) {
-  if ($('pFilter')) $('pFilter').value = 'all';
-  pIndex = Math.max(0, PUZZLES.findIndex((p) => p.id === id));
-  openTab('puzzles');
+  const at = PUZZLES.find((p) => p.id === id);
+  pFilter = at && at.m.t ? at.m.t : 'all';
+  pIndex = Math.max(0, PUZZLES.filter(inFilter).findIndex((p) => p.id === id));
+  puzzlesOld = false;
+  openTab('practise');
   renderPuzzles();
   window.scrollTo(0, 0);
 }
 $('tab-report').addEventListener('click', (e) => {
   const fo = e.target.closest('[data-focus]'), hit = e.target.closest('.hit');
-  if (e.target.closest('[data-targets]')) { openTab('mistakes'); const h = $('targets'); if (h) h.scrollIntoView({ block: 'start' }); return; }
+  if (e.target.closest('[data-targets]')) { pFilter = 'all'; pIndex = 0; puzzlesOld = true; openTab('practise'); window.scrollTo(0, 0); return; }
   if (fo) { openPuzzle(fo.getAttribute('data-focus')); return; }
   if (hit) { trendTip(hit); return; }
   const so = e.target.closest('[data-sort]');
@@ -557,8 +558,9 @@ async function reviewsChanged(known) {
   for (let now = null; now !== taking;) {
     now = taking;
     const won = awardTrophies(now), learnt = await learnFrom(now);
-    if (learnt) { renderMistakes(); if ($('tab-puzzles').classList.contains('on')) puzzlesOld = true; else renderPuzzles(); }   // not in the middle of a puzzle
+    if (learnt) { renderMistakes(); if ($('tab-practise').classList.contains('on')) puzzlesOld = true; else renderPuzzles(); }   // not in the middle of a puzzle
     if ((won || learnt) && hunt) hunt.draw();
+    if (!checking) drawBar();
   }
   taking = null;
   drawFocus();
@@ -599,7 +601,6 @@ function renderMistakes() {
   const per = (k) => (ms.filter((m) => m.kind === k).length / done.length).toFixed(1);
   const withBlunder = all.filter(({ a }) => a.mistakes.some((m) => m.kind === 'blunder')).length;
   const phases = ['opening', 'middlegame', 'endgame'].map((p) => [p, blunders.filter((m) => m.phase === p).length]);
-  const pieces = [...groupBy(blunders, (m) => m.piece)].sort((a, b) => b[1].length - a[1].length);
   const thrown = all.filter(({ a }) => a.thrown), missed = all.filter(({ a }) => a.mistakes.some((m) => m.mateMissed));
   let h = '<h2>Mistakes in your last ' + done.length + ' checked games</h2><div class="card"><div class="stats">' +
     '<div class="stat"><b>' + per('blunder') + '</b><span>blunders a game</span></div><div class="stat"><b>' + per('mistake') + '</b><span>mistakes a game</span></div>' +
@@ -609,41 +610,24 @@ function renderMistakes() {
     const most = Math.max(...phases.map(([, n]) => n)), tops = phases.filter(([, n]) => n === most).map(([p]) => p);
     h += '<div class="card"><h3>When you blunder</h3><table>' + phases.map(([p, n]) => '<tr><td>' + p[0].toUpperCase() + p.slice(1) + '</td><td class="num">' + n + '</td><td class="num"><div class="bar"><i style="width:' + Math.round(100 * n / blunders.length) + '%"></i></div></td></tr>').join('') +
       '</table><p class="note">' + (tops.length === 1 ? 'Most blunders come in the <b>' + tops[0] + '</b> (' + pct(most / blunders.length) + ').' : 'Blunders come equally in the <b>' + tops.join('</b> and <b>') + '</b>.') + '</p></div>';
-    h += '<div class="card"><h3>Piece moved when blundering</h3><table>' + pieces.map(([p, l]) => '<tr><td>' + PIECE[p] + '</td><td class="num">' + l.length + '</td><td class="num"><div class="bar"><i style="width:' + Math.round(100 * l.length / blunders.length) + '%"></i></div></td></tr>').join('') + '</table></div>';
   }
   const gameList = (rows, why) => rows.slice(0, 8).map(({ g, a }) => '<tr><td><a href="' + esc(g.url) + '" target="_blank" rel="noopener">' + day(g.date) + ' vs ' + esc(g.opp) + '</a><br><span class="note">' + esc(g.openingFull) + ' · ' + g.result + '</span></td><td class="num">' + why(a) + '</td></tr>').join('');
   if (thrown.length) h += '<div class="card"><h3>Winning positions not won</h3><table>' + gameList(thrown, (a) => { const m = a.mistakes.filter((x) => x.before >= 80).sort((x, y) => (y.before - y.after) - (x.before - x.after))[0]; return m ? 'move ' + (Math.floor(m.ply / 2) + 1) + ' ' + esc(m.san) : ''; }) + '</table></div>';
   if (missed.length) h += '<div class="card"><h3>Missed mates</h3><table>' + gameList(missed, (a) => { const m = a.mistakes.find((x) => x.mateMissed); return 'move ' + (Math.floor(m.ply / 2) + 1) + ' (played ' + esc(m.san) + ')'; }) + '</table></div>';
-  out.innerHTML = targetsCard() + h + '</div>';
+  const open = !!out.querySelector('.more[open]');
+  out.innerHTML = '<details class="more"' + (open ? ' open' : '') + '><summary>More about your mistakes</summary>' + h + '</div></details>';
 }
-// The seven tactical targets, with the games where each was there and missed. The answer isn't given away: a tap opens it as a puzzle.
-function targetsCard() {
-  const list = buildPuzzles().filter((p) => p.m.t);
-  if (!list.length) return '';
-  const row = (p) => '<button type="button" class="tgame" data-focus="' + esc(p.id) + '"><span>' + (SOLVED[p.id] ? '✓ ' : '') + day(p.g.date) + ' · against ' + esc(short(p.g)) + '</span><span class="note">move ' + (Math.floor(p.m.ply / 2) + 1) + ', you played <b>' + esc(p.m.san) + '</b></span></button>';
-  return '<h2 id="targets">Tactical targets you missed</h2><div class="card targets">' + Object.entries(TARGETS).map(([k, t]) => {
-    const mine = list.filter((p) => p.m.t === k), show = 10;
-    return '<details' + (mine.length ? '' : ' class="none"') + '><summary><span class="tno">' + t.no + '</span><b>' + t.name + '</b><span class="tn">' + mine.length + '</span></summary><p class="note">' + t.what + ' <b>Try this:</b> ' + t.tip + '</p>' +
-      (mine.length ? mine.slice(0, show).map(row).join('') + (mine.length > show ? '<p class="note">And ' + (mine.length - show) + ' more: choose “' + t.name + '” on the Puzzles tab.</p>' : '') : '<p class="note">None missed in these games. Well played!</p>') + '</details>';
-  }).join('') + '<p class="note">From your last ' + GAMES.filter((g) => ANALYSIS[g.id]).length + ' checked games. Tap a target to see where it was, then a game to find the move yourself.</p></div>';
-}
-$('mistakesOut').addEventListener('click', (e) => { const b = e.target.closest('[data-focus]'); if (b) openPuzzle(b.getAttribute('data-focus')); });
-
-async function analyseRecent(next) {   // next: the latest so many that haven't been checked yet (the hunt), else the choice on this tab
+// A light check of the latest so many games nobody has looked at yet, so the hunt has monsters without waiting for reviews
+async function analyseRecent(next) {
   if (running || !GAMES.length) return;
-  const n = +$('nAnalyse').value, todo = (next ? GAMES : GAMES.slice(0, n)).filter((g) => !ANALYSIS[g.id] && g.moves.length >= 10).slice(0, next || n);
-  if (!todo.length) { $('anStatus').textContent = 'The last ' + n + ' games are already checked.'; renderMistakes(); renderPuzzles(); return; }
+  const todo = GAMES.filter((g) => !ANALYSIS[g.id]).slice(0, next);
+  if (!todo.length) return;
   running = true; stopFlag = false;
-  $('analyse').disabled = true; $('stop').disabled = false;
   let crew = Array.from({ length: Math.min(todo.length, crewSize(store.get('power', 'fast'))) }, () => new Engine());
-  const all = crew.slice(), t0 = Date.now(), part = todo.map(() => 0);
+  const all = crew.slice(), part = todo.map(() => 0);
   stayAwake(true);
   const show = () => {
-    const frac = part.reduce((a, b) => a + b, 0) / todo.length, did = part.filter((x) => x === 1).length;
-    $('bar').style.width = Math.round(frac * 100) + '%';
-    const left = frac > 0.02 ? Math.round((Date.now() - t0) / frac * (1 - frac) / 1000) : null;
-    if (hunt) hunt.progress(did, todo.length);
-    $('anStatus').textContent = did + ' of ' + todo.length + ' games checked' + (crew.length > 1 ? ', ' + crew.length + ' at a time' : '') + (left != null ? ' · about ' + (left > 90 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '');
+    if (hunt) hunt.progress(part.filter((x) => x === 1).length, todo.length);
   };
   try {
     show();
@@ -657,15 +641,12 @@ async function analyseRecent(next) {   // next: the latest so many that haven't 
       show();
       renderMistakes();
     }, () => stopFlag);
-    $('anStatus').textContent = stopFlag ? 'Stopped. Checked games are kept; tap Check my games to carry on.' : 'Done: ' + GAMES.filter((g) => ANALYSIS[g.id]).length + ' games checked.';
-    if (!stopFlag) $('bar').style.width = '100%';
   } catch (e) {
-    $('anStatus').textContent = 'Stockfish stopped unexpectedly: ' + e.message;
+    console.error(e);
   } finally {
     for (const e of all) e.w.terminate();
     stayAwake(false);
     running = false;
-    $('analyse').disabled = false; $('stop').disabled = true;
     renderMistakes(); renderPuzzles();
     if (hunt) hunt.draw();
   }
@@ -673,6 +654,8 @@ async function analyseRecent(next) {   // next: the latest so many that haven't 
 
 /* ---------------- Puzzles from your own games ---------------- */
 
+let pFilter = 'all';   // 'all', one of the seven targets, or 'other'
+const inFilter = (p) => pFilter === 'all' || (pFilter === 'other' ? !p.m.t : p.m.t === pFilter);
 let PUZZLES = [], pIndex = 0, pState = null, checker = null;
 const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {}), TROPHIES = store.get('trophies', {});
 function buildPuzzles() {
@@ -704,28 +687,33 @@ function renderPuzzles() {
   PUZZLES = buildPuzzles();
   const out = $('puzzleOut');
   if (!PUZZLES.length) {
-    out.innerHTML = '<p class="empty">' + (GAMES.some((g) => ANALYSIS[g.id]) ? 'No puzzles yet: the checked games had no clear missed chances. Check more games on the Mistakes tab.' : 'Puzzles appear here after <b>Check my games</b> on the Mistakes tab finds positions where a better move was there.') + '</p>';
+    out.innerHTML = '<p class="empty">' + (GAMES.some((g) => ANALYSIS[g.id]) ? 'No puzzles yet: the checked games had no clear missed chances.' : 'Puzzles from your own games appear here. Tap <b>Check new games</b> to find them.') + '</p>';
     return;
   }
-  const filter = $('pFilter') ? $('pFilter').value : 'all';
-  const list = PUZZLES.filter((p) => filter === 'all' || p.cat === filter);
+  if (!PUZZLES.some(inFilter)) pFilter = 'all';
+  const list = PUZZLES.filter(inFilter), scrolled = out.querySelector('.chips') ? out.querySelector('.chips').scrollLeft : 0;
   if (pIndex >= list.length) pIndex = 0;
   const p = list[pIndex];
   const prev = moveBefore(p.id);
-  const cats = [...Object.values(TARGETS).map((t) => t.name), 'Missed mate', 'Winning move missed', 'Other mistakes'].filter((c) => PUZZLES.some((x) => x.cat === c));
+  const n = (k) => PUZZLES.filter((x) => (k === 'other' ? !x.m.t : x.m.t === k)).length, chip = (k, inner, cls) => '<button type="button" class="chip' + (cls || '') + (pFilter === k ? ' on' : '') + '" data-chip="' + k + '" aria-pressed="' + (pFilter === k) + '">' + inner + '</button>', t = TARGETS[pFilter];
+  const chips = '<h2 id="targets">What did you miss?</h2><div class="chips">' + chip('all', '<span>All</span><span>' + PUZZLES.length + '</span>', ' all') + Object.entries(TARGETS).filter(([k]) => n(k)).map(([k, x]) => chip(k, '<span class="tno">' + x.no + '</span><span>' + x.name + '</span><span>' + n(k) + '</span>')).join('') + (n('other') ? chip('other', '<span>Other</span><span>' + n('other') + '</span>', ' all') : '') + '</div>' +
+    (t ? '<p class="aim">' + t.what + ' <b>Try this:</b> ' + t.tip + '</p>' : '');
+  const row = (x) => '<button type="button" class="tgame" data-focus="' + esc(x.id) + '"><span>' + (SOLVED[x.id] ? '✓ ' : '') + day(x.g.date) + ' · against ' + esc(short(x.g)) + '</span><span class="note">move ' + (Math.floor(x.m.ply / 2) + 1) + ', you played <b>' + esc(x.m.san) + '</b></span></button>';
   const solved = PUZZLES.filter((x) => SOLVED[x.id]).length;
-  out.innerHTML = '<div class="puzzle"><div><div class="board" id="board"></div></div><div class="card">' +
+  out.innerHTML = chips + '<div class="puzzle"><div><div class="board" id="board"></div></div><div class="card">' +
     '<div class="row" style="justify-content:space-between"><h3 style="margin:0">Puzzle ' + (pIndex + 1) + ' of ' + list.length + '</h3>' +
-    '<select id="pFilter" style="width:auto;margin:0"><option value="all">All (' + PUZZLES.length + ')</option>' + cats.map((c) => '<option' + (c === filter ? ' selected' : '') + '>' + c + '</option>').join('') + '</select></div>' +
+    '</div>' +
     '<p style="margin:10px 0 4px"><span class="tag" style="margin:0">' + p.cat + '</span> ' + (SOLVED[p.id] ? '<span class="tag">solved</span>' : '') + '</p>' +
     '<p><b>' + (p.g.color === 'white' ? 'White' : 'Black') + ' to move.</b> ' + (prev ? esc(p.g.opp) + ' just played <b>' + esc(prev.san) + '</b> (marked on the board). ' : '') + 'Find a better move than the one you played.</p>' +
     '<p class="note">From your game vs ' + esc(p.g.opp) + ', ' + day(p.g.date) + ' (' + (SPEED[p.g.speed] || '') + ', move ' + (Math.floor(p.m.ply / 2) + 1) + '). You played <b>' + esc(p.m.san) + '</b>, which took your winning chances from ' + p.m.before + '% to ' + p.m.after + '%. <a href="' + esc(p.g.url) + '" target="_blank" rel="noopener">See the game</a></p>' +
     '<div class="verdict" id="verdict" aria-live="polite"></div>' +
     '<div class="row"><button class="btn ghost" type="button" id="pPrev">Previous</button><button class="btn ghost" type="button" id="pShow">Show answer</button><button class="btn" type="button" id="pNext">Next</button></div>' +
-    '<p class="note">Solved ' + solved + ' of ' + PUZZLES.length + '. Tap a piece, then where it should go.</p></div></div>';
+    '<p class="note">Solved ' + solved + ' of ' + PUZZLES.length + '. Tap a piece, then where it should go.</p></div></div><details class="more"><summary>Choose by game (' + list.length + ')</summary>' + list.map(row).join('') + '</details>';
+  if (scrolled) out.querySelector('.chips').scrollLeft = scrolled;
   pState = { p, fen: p.m.fen, sel: null, targets: null, last: prev ? [prev.from, prev.to] : null, prev: prev ? [prev.from, prev.to] : null, hint: null, done: false };
   drawPuzzle();
-  $('pFilter').onchange = () => { pIndex = 0; renderPuzzles(); };
+  for (const b of out.querySelectorAll('[data-chip]')) b.onclick = () => { pFilter = b.getAttribute('data-chip'); pIndex = 0; renderPuzzles(); };
+  for (const b of out.querySelectorAll('[data-focus]')) b.onclick = () => openPuzzle(b.getAttribute('data-focus'));
   $('pPrev').onclick = () => { pIndex = (pIndex - 1 + list.length) % list.length; renderPuzzles(); };
   $('pNext').onclick = () => { pIndex = (pIndex + 1) % list.length; renderPuzzles(); };
   $('pShow').onclick = () => {
@@ -745,8 +733,8 @@ function drawPuzzle() {
 }
 function say(text, cls) { const v = $('verdict'); v.textContent = text; v.className = 'verdict' + (cls ? ' ' + cls : ''); }
 // The opponent's move just before a mistake, with the position it was played in; id is "<game>:<ply>"
-function moveBefore(id) {
-  const k = id.lastIndexOf(':'), g = GAMES.find((x) => x.id === id.slice(0, k)), ply = +id.slice(k + 1);
+function moveBefore(id, games = GAMES) {
+  const k = id.lastIndexOf(':'), g = games.find((x) => x.id === id.slice(0, k)), ply = +id.slice(k + 1);
   if (!g || !(ply > 0)) return null;
   const c = new Chess();
   try {
@@ -817,7 +805,7 @@ function solved(text) {
 /* ---------------- Start-up ---------------- */
 
 let review = null;
-try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: reviewsChanged }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
+try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: reviewsChanged, said: (text, share) => { if (checking) drawBar(text, share); } }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null;
 try {
   hunt = initHunt({ limit: {   // how the hunt asks about its limit
@@ -825,7 +813,8 @@ try {
     left: () => { const g = store.get('guard', null); return g && g.on ? Math.max(0, g.limit - soFar(store.get('run', null))) : null; },
     count: () => store.set('run', caughtOne(store.get('guard', null), store.get('run', null))),
     open: async (text) => { const wrong = await checkPassword(text); if (!wrong) { store.set('run', opened(store.get('run', null) || {})); drawPeople(); drawLimit(); } return wrong; } },
-    $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS, trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
+    $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS,
+    family: async () => (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id); return { name: p.name, games: g && g.games ? g.games.filter(counts) : [], analysis: store.get('analysis', {}, p.id) }; }))).filter((p) => p.games.some((g) => p.analysis[g.id])), trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, search: () => analyseRecent(20), setup: () => { openTab('report'); openSettings(true); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }
@@ -844,23 +833,25 @@ function summary(at) {
 // A box can hold several usernames ("name1, name2"): one player, several accounts
 const accounts = (text) => { const seen = new Set(); return String(text || '').split(/[\s,;]+/).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())); };
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
-async function loadGames() {
+async function loadGames(quiet) {   // quiet: only fetch what is newer than the games already here; returns what went wrong
   for (const id of ['cc', 'li']) $(id).value = accounts($(id).value).join(', ');
   const cc = $('cc').value.trim(), li = $('li').value.trim(), max = $('max').value, want = wanted(max);
-  if (!cc && !li) { $('loadStatus').textContent = 'Type at least one username.'; return; }
-  store.set('user', { cc, li, max, at: Date.now() });
+  if (!cc && !li) { $('loadStatus').textContent = 'Type at least one username.'; return []; }
+  const was = store.get('user', null);
+  if (!quiet || !was || was.cc !== cc || was.li !== li) store.set('user', { cc, li, max, at: Date.now() });
   $('load').disabled = true;
-  const say2 = (t) => { $('loadStatus').textContent = t; };
+  const say2 = (t) => { $('loadStatus').textContent = t; if (checking) drawBar(t + '…'); };
   $('liSign').hidden = true;
   const got = [], problems = [], before = await idb.get('games');
   let fresh = 0;
   const jobs = [...accounts(cc).map((u) => ['Chess.com', loadChessCom, u]), ...accounts(li).map((u) => ['Lichess', loadLichess, u])];
   for (const [name, fn, user] of jobs) {   // one at a time, as both sites ask
     try {
-      const list = await fn(user, want, say2);
+      const here = quiet && before && before.games ? before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user)) : [];
+      const list = await fn(user, here.length ? { max: Infinity, since: Math.max(...here.map((g) => g.date)) - 6e4 } : want, say2);
       for (const g of list) g.me = user;
-      got.push(...list);
-      fresh += list.length;
+      got.push(...list, ...here.filter((g) => counts(g) && g.date >= want.since));
+      fresh += list.length + here.length;
     } catch (e) {
       // one account failing must not lose what it gave last time
       if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && counts(g) && g.date >= want.since));
@@ -871,20 +862,72 @@ async function loadGames() {
     }
   }
   $('load').disabled = false;
-  if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games of more than 10 moves found' + want.words + '.'); return; }
+  if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games of more than 10 moves found' + want.words + '.'); return problems; }
   const ids = new Set();   // a game between two of the player's own accounts comes twice: keep one
-  GAMES = got.sort((a, b) => b.date - a.date).filter((g) => !ids.has(g.id) && ids.add(g.id)).slice(0, want.max);   // the latest across all accounts
+  const next = got.sort((a, b) => b.date - a.date).filter((g) => !ids.has(g.id) && ids.add(g.id)).slice(0, want.max);
+  if (quiet && next.length === GAMES.length && next.every((g, i) => g.id === GAMES[i].id)) return problems;   // nothing new: nothing to save or draw
+  GAMES = next;   // the latest across all accounts
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear what is saved here when space runs low
   await idb.set('games', { games: GAMES, at: Date.now(), cc, li });
   say2('Loaded ' + many(GAMES.length) + want.words + ' just now.' + (problems.length ? ' ' + problems.join('. ') + '.' + (got.length > fresh ? ' Games from last time are still here.' : '') : ''));
-  if (!problems.length) showSetup(false, summary(Date.now()));
+  if (!problems.length) { showSetup(false, summary(Date.now())); if (!quiet) openSettings(false); }
   showAll();
+  drawBar();
+  return problems;
+}
+/* ---------------- Check new games: load them, and review them ---------------- */
+
+let checking = null;
+const settled = async () => { while (taking) await new Promise((ok) => setTimeout(ok, 60)); };
+const unreviewed = async (list) => { const all = (await idb.get('reviews')) || { order: [], items: {} }, find = review.finder(all); return list.filter((g) => !find(g)); };
+async function drawBar(text, share) {
+  const bar = $('newBar'), u = store.get('user', null);
+  bar.hidden = !GAMES.length && !(u && (u.cc || u.li));
+  bar.classList.toggle('going', !!checking);
+  $('newGo').textContent = checking ? 'Stop' : 'Check new games';
+  if (share != null) $('newDone').style.width = Math.round(share * 100) + '%';
+  if (text != null) { $('newSay').textContent = text; return; }
+  if (checking || !GAMES.length || !review) return;
+  const left = (await unreviewed(GAMES)).length;
+  if (!checking) $('newSay').textContent = many(GAMES.length) + (left ? ', ' + left + ' still to review' : ', all reviewed');
+}
+// One button for everything: fetch the games played since last time, then give the latest ones a smart review, which also
+// finds their puzzles and monsters. auto: the app does it by itself on opening, for a few games and without fuss.
+async function checkNew(auto) {
+  if (checking || busy()) { if (!auto && !checking) drawBar('Something is being checked already.'); return; }
+  const u = store.get('user', null);
+  if (!u || !(u.cc || u.li)) { if (!auto) { openSettings(true); showSetup(true); } return; }
+  const mine = checking = { stop: false }, had = new Set(GAMES.map((g) => g.id)), hid = new Set(hunt ? hunt.hiding() : []);
+  let problems = [], n = 0, left = 0;
+  store.set('checked', Date.now());
+  drawBar('Looking for new games…', 0);
+  try {
+    problems = await loadGames(true);
+    if (!$('liSign').hidden && !auto) { openSettings(true); showSetup(true); }   // Lichess wants a sign-in: offer it now, and carry on with the games already here
+    const fresh = GAMES.filter((g) => !had.has(g.id)).length, away = auto && ($('tab-review').classList.contains('on') || document.hidden || (hunt && hunt.playing()));   // don't take the board away from someone using it
+    const todo = mine.stop || away ? [] : (await unreviewed(auto ? GAMES.slice(0, 5) : GAMES)).slice(0, auto ? 3 : 10);
+    if (todo.length) n = await review.reviewGames(todo);
+    await settled();
+    left = (await unreviewed(GAMES)).length;
+    const born = hunt ? hunt.hiding().filter((id) => !hid.has(id)).length : 0, some = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+    checking = null;
+    const words = [had.size && fresh ? some(fresh, 'new game') : had.size ? 'No new games' : many(GAMES.length), n ? n + ' reviewed' : '', born ? some(born, 'new monster') : '', left ? left + ' still to review' : ''].filter(Boolean).join(', ') + '.';
+    if (hunt && born && (fresh || n)) hunt.news(born);
+    drawBar(problems.length && !(auto && !fresh && !n) ? problems.join('. ') + '. ' + words : words, 1);
+  } catch (e) { console.error(e); checking = null; drawBar('That didn\'t work. Try again in a minute.', 0); }
+}
+function autoCheck() {   // on opening the app, or coming back to it, at most every half an hour
+  const u = store.get('user', null);
+  if (!GAMES.length || !u || checking || busy() || document.hidden || navigator.onLine === false || Date.now() - (store.get('checked', 0) || 0) < 18e5) return;
+  if (!u.cc && !signedIn()) return;   // Lichess needs a sign-in on this device; another one may bring the games by sync
+  checkNew(true);
 }
 function openTab(name) {
   for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x.getAttribute('data-tab') === name);
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === 'tab-' + name);
   document.body.classList.toggle('hunting', name === 'hunt');   // the hunt keeps the screen simple
-  if (name === 'puzzles' && puzzlesOld) { puzzlesOld = false; renderPuzzles(); }
+  $('newBar').classList.toggle('off', name === 'review');
+  if (name === 'practise' && puzzlesOld) { puzzlesOld = false; renderPuzzles(); }
   if (name === 'report') drawFocus();
   if (name === 'review' && review) review.shown();
   if (name === 'hunt' && hunt) hunt.draw();
@@ -900,8 +943,9 @@ document.querySelector('.tabs').onclick = (e) => {
 const savePeople = () => { try { localStorage.setItem('chesscoach.players', JSON.stringify(people)); } catch (e) { /* private mode */ } };
 const busy = () => running || (review && review.busy());
 function drawPeople() {
-  $('players').innerHTML = people.list.map((p) => '<button type="button" class="player' + (p.id === people.now ? ' on' : '') + '" data-player="' + esc(p.id) + '" aria-pressed="' + (p.id === people.now) + '">' + esc(p.name) + '</button>').join('') +
-    '<button type="button" class="player add" data-do="add">+ Add player</button><button type="button" class="player add" data-do="rename">Rename</button>' + (people.list.length > 1 ? '<button type="button" class="player add" data-do="remove">Remove</button>' : '') + '<button type="button" class="player add" data-do="sync">' + (sync && sync.on() ? 'Synced ✓' : 'Sync devices') + '</button><button type="button" class="player add" data-do="limit">Hunt limit: ' + ((store.get('guard', null) || {}).on ? 'on' : 'off') + '</button>';
+  $('players').innerHTML = people.list.map((p) => '<button type="button" class="player' + (p.id === people.now ? ' on' : '') + '" data-player="' + esc(p.id) + '" aria-pressed="' + (p.id === people.now) + '">' + esc(p.name) + '</button>').join('');
+  $('actsFor').textContent = 'Settings for ' + ((people.list.find((p) => p.id === WHO) || {}).name || 'this player');
+  $('playerActs').innerHTML = '<button type="button" class="player add" data-do="add">+ Add player</button><button type="button" class="player add" data-do="rename">Rename</button>' + (people.list.length > 1 ? '<button type="button" class="player add" data-do="remove">Remove</button>' : '') + '<button type="button" class="player add" data-do="sync">' + (sync && sync.on() ? 'Synced ✓' : 'Sync devices') + '</button><button type="button" class="player add" data-do="limit">Hunt limit: ' + ((store.get('guard', null) || {}).on ? 'on' : 'off') + '</button>';
 }
 async function wipe(id) {
   const keys = [...PERSONAL].map((k) => keyFor(k, id));
@@ -911,12 +955,20 @@ async function wipe(id) {
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const cleanName = (t) => String(t || '').trim().slice(0, 24);
 function switchTo(id) {   // reopen as the other player: everything on the page then belongs to them
-  if (busy() && !confirm('Games are still being checked. Switch player and stop? What is finished stays saved.')) return;
+  if (busy() && !checking && !confirm('Games are still being checked. Switch player and stop? What is finished stays saved.')) return;
   people.now = id;
   savePeople();
   location.reload();
 }
-$('players').onclick = async (e) => {
+function openSettings(on) {
+  $('settings').hidden = !on;
+  document.body.classList.toggle('setting', on);   // the settings have the screen to themselves
+  $('gear').setAttribute('aria-expanded', on);
+  if (on) window.scrollTo(0, 0);
+}
+$('gear').onclick = () => openSettings($('settings').hidden);
+$('setDone').onclick = () => openSettings(false);
+$('players').onclick = $('playerActs').onclick = async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const me = people.list.find((p) => p.id === WHO), what = b.getAttribute('data-do');
@@ -1078,7 +1130,7 @@ sync = initSync({
     if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); Object.assign(TROPHIES, all.trophies); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
     for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus', 'guard', 'run']) if (all[k]) store.set(k, all[k], id);
     quiet = false;
-    if (id === WHO) { redraw(); drawPeople(); drawLimit(); }
+    if (id === WHO) { redraw(); drawPeople(); drawLimit(); } else if (hunt) hunt.family();
   },
   games: (id) => idb.get('games', id),
   async setGames(id, x, merge) {
@@ -1136,13 +1188,14 @@ function account() {
 }
 $('liSign').onclick = () => { $('loadStatus').textContent = 'Opening Lichess…'; signIn({ load: true }); };
 $('liOut').onclick = async () => { await signOut(); account(); $('loadStatus').textContent = 'Signed out of Lichess.'; };
-$('load').onclick = loadGames;
+$('load').onclick = () => loadGames();
+$('newGo').onclick = () => { if (checking) { checking.stop = true; if (review) review.stop(); } else checkNew(false); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoCheck(); });
 $('change').onclick = () => showSetup(true);
-$('analyse').onclick = () => analyseRecent();
-$('stop').onclick = () => { stopFlag = true; $('anStatus').textContent = 'Stopping after this position…'; };
 for (const id of ['cc', 'li']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') loadGames(); });
 drawPeople();
-if ($('tab-' + store.get('tab', 'report'))) openTab(store.get('tab', 'report'));
+const lastTab = { mistakes: 'practise', puzzles: 'practise' }[store.get('tab', 'report')] || store.get('tab', 'report');   // two tabs became one
+if ($('tab-' + lastTab)) openTab(lastTab);
 (async () => {
   const u = store.get('user', null);
   if (u) { $('cc').value = u.cc || ''; $('li').value = u.li || ''; $('max').value = String(u.max || 300); }
@@ -1153,6 +1206,8 @@ if ($('tab-' + store.get('tab', 'report'))) openTab(store.get('tab', 'report'));
     showSetup(false, summary(saved.at));
     showAll();
   }
+  if (!GAMES.length && !u) { if (sync.on()) $('tab-report').innerHTML = '<p class="empty">Bringing over your games from your other devices…</p>'; else openSettings(true); }   // nothing set up yet: start there
+  drawBar();
   account();
   for (const p of people.list) {   // accounts chosen before sync existed have no time: use when their games were loaded, so the newest wins
     const u = store.get('user', null, p.id), g = u && !u.at && (await idb.get('games', p.id));
@@ -1162,16 +1217,18 @@ if ($('tab-' + store.get('tab', 'report'))) openTab(store.get('tab', 'report'));
   if (join) {
     history.replaceState(null, '', location.pathname);
     openTab('report');
+    openSettings(true);
     $('syncCard').hidden = false;
     await sync.connect(decodeURIComponent(join[1]));
     drawSync();
-  } else if (sync.on()) sync.now();
+    if (GAMES.length) openSettings(false);   // everything has arrived: on to the games
+  } else if (sync.on()) await Promise.race([sync.now(), new Promise((ok) => setTimeout(ok, 12000))]);   // the other devices may have the new games already
   const back = await finishSignIn();   // returning from Lichess's sign-in page
   if (back) {
     account();
-    if (!back.ok) { showSetup(true); $('loadStatus').textContent = back.why; $('liSign').hidden = false; }
-    else if (back.then && back.then.load) loadGames();
-  }
+    if (!back.ok) { openSettings(true); showSetup(true); $('loadStatus').textContent = back.why; $('liSign').hidden = false; }
+    else if (back.then && back.then.load) checkNew(false);
+  } else autoCheck();
 })();
 window.chessCoachDebug = { review: () => review && review.state(), puzzles: () => PUZZLES.map((p) => ({ id: p.id, fen: p.m.fen, best: p.m.best, played: p.m.played, cat: p.cat })) };   // for the tests
 // Li Chess can be installed as an app of its own (manifest.webmanifest). Where the browser
