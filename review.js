@@ -154,8 +154,9 @@ export function turningPoints({ played, info, cls, bookTo }) {
   return [...need].filter((i) => info[i] && info[i].lines.length).sort((a, b) => a - b);
 }
 
-// Accuracy in colour. The bands suit the players this was made for: they average about 81, so 85 is decent and 90 amazing.
-export const BANDS = [[90, 'amazing', '90+ amazing'], [85, 'decent', '85+ decent'], [80, 'average', '80+ average'], [70, 'below', '70+ below average'], [0, 'low', 'under 70']];
+// Accuracy in colour. The bands suit the players this was made for: they average about 81, so an ordinary game is green, 85
+// is decent and 90 amazing. Below that the colours stay soft: a hard game is no telling-off.
+export const BANDS = [[90, 'amazing', '90+ amazing'], [85, 'decent', '85+ decent'], [80, 'average', '80+ average'], [70, 'below', '70+ a bit below'], [60, 'tricky', '60+ tricky'], [0, 'tough', 'under 60 tough game']];
 export const accBand = (a) => BANDS.find(([from]) => Math.round(a) >= from)[1];
 
 /* ---------------- The page ---------------- */
