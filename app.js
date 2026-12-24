@@ -156,6 +156,8 @@ const SHORT = 20;   // half-moves: ten each
 const counts = (g) => SPEEDS.includes(g.speed) && g.moves.length > SHORT;
 // "Last 50" is a number of games; "m3" is the last three months, or the latest fifty games if that is more
 const LATEST = 50;
+// Games played over the board, at a tournament, come from no account: once added they stay in the list whatever the sites send
+const TOURNAMENT = 'Tournament', played = (g) => g.src === TOURNAMENT;
 function wanted(choice) {
   const m = /^m(\d+)$/.exec(choice);
   if (!m) return { max: +choice || 300, since: 0, words: '' };
@@ -236,7 +238,7 @@ const wdlHead = (first) => '<tr><th>' + first + '</th><th class="num">Games</th>
 // its own), so there is no rating chart for that site: "Getting better?" covers all the games together.
 function ratingCharts(games) {
   const several = { 'Chess.com': accounts($('cc').value).length > 1, Lichess: accounts($('li').value).length > 1 };
-  return [...groupBy(games.filter((g) => !several[g.src]), (g) => g.src)].sort((a, b) => b[1].length - a[1].length).map(([src, list]) => ratingChart(list, src)).join('');
+  return [...groupBy(games.filter((g) => !several[g.src] && !played(g)), (g) => g.src)].sort((a, b) => b[1].length - a[1].length).map(([src, list]) => ratingChart(list, src)).join('');
 }
 function ratingChart(games, site) {
   const bySpeed = groupBy(games, (g) => g.speed);
@@ -283,7 +285,7 @@ function renderReport(games) {
   const all = tally(games), white = tally(games.filter((g) => g.color === 'white')), black = tally(games.filter((g) => g.color === 'black'));
   const vs = {};
   for (const [k, v] of groupBy(games.filter((g) => g.myRating && g.oppRating), (g) => (g.oppRating - g.myRating > 100 ? 'higher' : g.oppRating - g.myRating < -100 ? 'lower' : 'similar'))) vs[k] = tally(v);
-  const srcs = [...groupBy(games, (g) => g.src)].map(([k, v]) => v.length + ' on ' + k).join(', ');
+  const srcs = [...groupBy(games, (g) => g.src)].map(([k, v]) => v.length + (k === TOURNAMENT ? ' at tournaments' : ' on ' + k)).join(', ');
   let h = '<div class="card"><div class="stats">' +
     '<div class="stat"><b>' + all.n + '</b><span>games (' + esc(srcs) + ')</span></div>' +
     '<div class="stat"><b>' + pct(all.score) + '</b><span>score · ' + all.w + ' won, ' + all.d + ' drawn, ' + all.l + ' lost</span></div>' +
@@ -737,7 +739,7 @@ let PUZZLES = [], pIndex = 0, pState = null, checker = null;
 const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {}), TROPHIES = store.get('trophies', {});
 // Puzzles, monsters and the weekly target come from the latest fifty games; older games are for the statistics only
 const recentSince = () => wanted('m3').since;
-const recentOnly = (games) => games.slice(0, LATEST);   // newest first
+const recentOnly = (games) => games.filter((g, i) => i < LATEST || (played(g) && Date.now() - g.date < 365 * 864e5));   // newest first; tournament games count for a year
 function buildPuzzles() {
   const out = [];
   for (const g of recentOnly(GAMES)) {
@@ -957,7 +959,7 @@ async function loadGames(quiet) {   // quiet: only fetch what is newer than the 
   $('load').disabled = true;
   const say2 = (t) => { $('loadStatus').textContent = t; if (checking) drawBar(t + '…'); };
   $('liSign').hidden = true;
-  const got = [], problems = [], before = await idb.get('games');
+  const before = await idb.get('games'), got = before && before.games ? before.games.filter((g) => played(g) && counts(g)) : [], problems = [];
   let fresh = 0;
   const jobs = [...accounts(cc).map((u) => ['Chess.com', loadChessCom, u]), ...accounts(li).map((u) => ['Lichess', loadLichess, u])];
   for (const [name, fn, user] of jobs) {   // one at a time, as both sites ask
@@ -986,7 +988,7 @@ async function loadGames(quiet) {   // quiet: only fetch what is newer than the 
   }
   $('load').disabled = false;
   if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games of more than 10 moves found' + want.words + '.'); return problems; }
-  const next = newest().filter((g, i) => (want.since ? i < LATEST || g.date >= want.since : i < want.max));
+  const next = newest().filter((g, i) => played(g) || (want.since ? i < LATEST || g.date >= want.since : i < want.max));
   if (quiet && next.length === GAMES.length && next.every((g, i) => g.id === GAMES[i].id)) return problems;   // nothing new: nothing to save or draw
   GAMES = next;   // the latest across all accounts
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear what is saved here when space runs low

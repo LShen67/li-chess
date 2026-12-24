@@ -8,7 +8,7 @@ import { mergeHistory } from './history.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
-export const APP = 6;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it
+export const APP = 7;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it; 7: tournament games
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */
@@ -43,7 +43,14 @@ export const mergeProgress = (a, b) => ({
   gold: union(a.gold, b.gold, (x, y) => ({ theme: x.theme <= y.theme ? x.theme : y.theme, n: Math.max(x.n || 1, y.n || 1), got: union(x.got, y.got, (p, q) => ({ at: Math.min(p.at, q.at), first: p.at === q.at ? p.first || q.first : p.at < q.at ? p.first : q.first })) })),   // by week: which golden monsters were caught, and whether first time
   focus: !a.focus || !b.focus ? a.focus || b.focus || null : (a.focus.v || 0) !== (b.focus.v || 0) ? ((a.focus.v || 0) > (b.focus.v || 0) ? a.focus : b.focus) : a.focus.week !== b.focus.week ? (a.focus.week > b.focus.week ? a.focus : b.focus) : a.focus.at !== b.focus.at ? (a.focus.at < b.focus.at ? a.focus : b.focus) : first(a.focus, b.focus),   // this week's; the first device to choose decides
 });
-export const mergeGames = (a, b) => later(a, b) || null;
+// The list fetched last wins, but tournament games belong to no account and would not be fetched again: those are all kept
+export function mergeGames(a, b) {
+  const own = (g) => g.src === 'Tournament', kept = {};
+  for (const x of [a, b]) for (const g of (x && x.games) || []) if (own(g)) kept[g.id] = kept[g.id] ? first(kept[g.id], g) : g;
+  if (!Object.keys(kept).length) return later(a, b) || null;
+  const bare = (x) => x && { ...x, games: x.games.filter((g) => !own(g)) }, top = later(bare(a), bare(b));
+  return { ...top, games: [...top.games, ...Object.values(kept)].sort((x, y) => y.date - x.date || (x.id < y.id ? -1 : 1)) };
+}
 // When two players turn out to be one person, their accounts and loaded games are put together, not just the latest kept
 const names = (x, y) => { const seen = new Set(); return [x, y].join(',').split(/[\s,;]+/).filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).join(', '); };
 const count = (t) => names(t, '').split(', ').filter(Boolean).length;
