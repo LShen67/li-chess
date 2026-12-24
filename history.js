@@ -16,8 +16,8 @@ export function mergeHistory(a, b) { const out = { ...(a || {}) }; for (const [k
 
 // One point's worth of records, however they were put together
 export function point(records) {
-  const rated = records.filter((r) => r.a != null), m = records.reduce((n, r) => n + total(r.m), 0), f = records.reduce((n, r) => n + total(r.f), 0);
-  return { n: records.length, acc: rated.length ? mean(rated.map((r) => r.a)) : null, blunder: mean(records.map((r) => r.x || 0)), chances: m + f, caught: f, rate: m + f ? 100 * f / (m + f) : null };
+  const rated = records.filter((r) => r.a != null), told = records.filter((r) => r.o), gave = told.reduce((n, r) => n + total(r.o), 0), m = records.reduce((n, r) => n + total(r.m), 0), f = records.reduce((n, r) => n + total(r.f), 0);
+  return { n: records.length, acc: rated.length ? mean(rated.map((r) => r.a)) : null, blunder: mean(records.map((r) => r.x || 0)), chances: m + f, caught: f, rate: m + f ? 100 * f / (m + f) : null, gave, gives: told.length ? gave / told.length : null };   // gives: chances given away, for each game (records from before that was counted are left out)
 }
 // By calendar month or quarter, the latest twelve; one with fewer than five games is marked, as it says less
 export function byTime(records, unit) {
