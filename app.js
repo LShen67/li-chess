@@ -7,6 +7,7 @@ import { trendCard, pickFocus } from './trends.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened } from './limit.js';
 import { TARGETS, VERSION, targetOf } from './targets.js';
 import { strength } from './pace.js';
+import { initLab, isLaptop } from './lab.js';
 import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE, APP, unknown } from './sync.js';
 import qrcode from './vendor/qrcode.js';
 import { crewSize, cores, share } from './crew.js';
@@ -63,6 +64,8 @@ const idb = (() => {
     });
   };
   return { get: (k, id = WHO) => run('readonly', (s) => s.get(keyFor(k, id))).catch(() => null), set: (k, v, id = WHO) => { changed(k); return run('readwrite', (s) => s.put(v, keyFor(k, id))).catch(() => null); },
+    // Read, change and write in one go, so that two of them (a review being saved, others arriving by sync) can't undo each other
+    update: (k, fn, id = WHO) => { changed(k); return open().then((db) => new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'), s = t.objectStore('kv'), q = s.get(keyFor(k, id)); q.onsuccess = () => { try { s.put(fn(q.result || null), keyFor(k, id)); } catch (e) { t.abort(); rej(e); } }; t.oncomplete = () => res(true); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); })).catch(() => null); },
     drop: (keys) => run('readwrite', (s) => { for (const k of keys) s.delete(k); }).catch(() => null) };
 })();
 
@@ -806,7 +809,7 @@ function solved(text) {
 
 let review = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, games: () => GAMES, short, saved: reviewsChanged, said: (text, share) => { if (checking) drawBar(text, share); } }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
-let hunt = null;
+let hunt = null, lab = null;
 try {
   hunt = initHunt({ limit: {   // how the hunt asks about its limit
     closed: () => closed(store.get('guard', null), store.get('run', null)),
@@ -926,9 +929,10 @@ function openTab(name) {
   for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x.getAttribute('data-tab') === name);
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id === 'tab-' + name);
   document.body.classList.toggle('hunting', name === 'hunt');   // the hunt keeps the screen simple
-  $('newBar').classList.toggle('off', name === 'review');
+  $('newBar').classList.toggle('off', name === 'review' || name === 'laptop');
   if (name === 'practise' && puzzlesOld) { puzzlesOld = false; renderPuzzles(); }
   if (name === 'report') drawFocus();
+  if (name === 'laptop' && lab) lab.draw();
   if (name === 'review' && review) review.shown();
   if (name === 'hunt' && hunt) hunt.draw();
 }
@@ -941,7 +945,7 @@ document.querySelector('.tabs').onclick = (e) => {
 /* ---------------- Players ---------------- */
 
 const savePeople = () => { try { localStorage.setItem('chesscoach.players', JSON.stringify(people)); } catch (e) { /* private mode */ } };
-const busy = () => running || (review && review.busy());
+const busy = () => running || (review && review.busy()) || (lab && lab.running());
 function drawPeople() {
   $('players').innerHTML = people.list.map((p) => '<button type="button" class="player' + (p.id === people.now ? ' on' : '') + '" data-player="' + esc(p.id) + '" aria-pressed="' + (p.id === people.now) + '">' + esc(p.name) + '</button>').join('');
   $('actsFor').textContent = 'Settings for ' + ((people.list.find((p) => p.id === WHO) || {}).name || 'this player');
@@ -1134,8 +1138,8 @@ sync = initSync({
   },
   games: (id) => idb.get('games', id),
   async setGames(id, x, merge) {
-    const all = merge(await idb.get('games', id), x);
-    quiet = true; const saved = idb.set('games', all, id); quiet = false; await saved;
+    let all = null;
+    quiet = true; const saved = idb.update('games', (now) => (all = merge(now, x)), id); quiet = false; await saved;
     if (id !== WHO || !all) return;
     GAMES = all.games.filter(counts);
     if (GAMES.length) showSetup(false, summary(all.at));
@@ -1143,11 +1147,15 @@ sync = initSync({
   },
   reviews: async (id) => (await idb.get('reviews', id)) || { order: [], items: {} },
   async setReviews(id, x, merge) {
-    const all = merge((await idb.get('reviews', id)) || { order: [], items: {} }, x);
-    quiet = true; const saved = idb.set('reviews', all, id); quiet = false; await saved;
+    quiet = true; const saved = idb.update('reviews', (now) => merge(now || { order: [], items: {} }, x), id); quiet = false; await saved;
     if (id === WHO && review) review.refresh();
   },
 });
+if (isLaptop() && review) {   // a computer: offer its full power
+  $('labTab').hidden = false;
+  lab = initLab({ $, esc, store, idb, Engine, stayAwake, counts, short, kit: review.kit, who: WHO, people: () => people.list.map(({ id, name }) => ({ id, name })), busy, refresh: () => review.refresh(),
+    quietly: (fn) => { quiet = true; try { return fn(); } finally { quiet = false; } }, send: () => sync.soon(0), synced: () => sync.on() });
+}
 const redraw = () => { if (GAMES.length && !running) showAll(); else if (hunt) hunt.draw(); };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : day(t); };
 let adding = false;
@@ -1195,7 +1203,7 @@ $('change').onclick = () => showSetup(true);
 for (const id of ['cc', 'li']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') loadGames(); });
 drawPeople();
 const lastTab = { mistakes: 'practise', puzzles: 'practise' }[store.get('tab', 'report')] || store.get('tab', 'report');   // two tabs became one
-if ($('tab-' + lastTab)) openTab(lastTab);
+if ($('tab-' + lastTab) && (lastTab !== 'laptop' || lab)) openTab(lastTab);
 (async () => {
   const u = store.get('user', null);
   if (u) { $('cc').value = u.cc || ''; $('li').value = u.li || ''; $('max').value = String(u.max || 300); }

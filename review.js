@@ -346,18 +346,24 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       done[id] = { sum: it.sum == null ? tale(r) : it.sum, tot: totals(r) };
       await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
     }
-    const now = await idb.get('reviews');   // it may have changed meanwhile
-    for (const id of Object.keys(done)) if (now.items[id] && now.items[id].at === all.items[id].at) Object.assign(now.items[id], done[id]);
-    await idb.set('reviews', now);
+    await idb.update('reviews', (now) => {   // it may have changed meanwhile
+      if (!now) return now;
+      for (const id of Object.keys(done)) if (now.items[id] && now.items[id].at === all.items[id].at) Object.assign(now.items[id], done[id]);
+      return now;
+    });
     recent();
   }
-  async function save(r) {   // true if it is safely on this device
-    const all = (await idb.get('reviews')) || { order: [], items: {} }, id = idOf(r);
-    if (all.items[id] && strength(all.items[id]) > strength(r)) return true;   // a stronger one is there already (the full engine may have given way to the standard one)
-    all.items[id] = { at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, sum: tale(r), tot: totals(r), ev: r.ev, info: r.info };
+  const item = (r) => ({ at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, sum: tale(r), tot: totals(r), ev: r.ev, info: r.info });
+  function keep(old, id, it) {   // the saved reviews with this one among them, unless a stronger one is there already (the full engine may have given way to the standard one)
+    const all = old || { order: [], items: {} };
+    if (all.items[id] && strength(all.items[id]) > strength(it)) return all;
+    all.items[id] = it;
     all.order = [id, ...all.order.filter((x) => x !== id)].slice(0, KEEP);
     for (const k of Object.keys(all.items)) if (!all.order.includes(k)) delete all.items[k];
-    const ok = !!(await idb.set('reviews', all));
+    return all;
+  }
+  async function save(r) {   // true if it is safely on this device
+    const id = idOf(r), it = item(r), ok = !!(await idb.update('reviews', (all) => keep(all, id, it)));
     recent();
     return ok;
   }
@@ -495,8 +501,8 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     start(p.moves, { white: h.White || 'White', black: h.Black || 'Black', whiteElo: h.WhiteElo || '', blackElo: h.BlackElo || '', result: h.Result || '',
       date: (h.UTCDate || h.Date || '').replace(/\./g, '-').replace(/-\?\?/g, ''), opening: h.Opening || '', how: /time/i.test(h.Termination || '') ? 'time' : '', me }, p.clocks);
   }
-  function argsOf(g) {
-    const user = store.get('user', {}) || {}, name = g.me || String((g.src === 'Lichess' ? user.li : user.cc) || 'You').split(/[\s,;]+/)[0], w = g.color === 'white';
+  function argsOf(g, whose) {
+    const user = whose || store.get('user', {}) || {}, name = g.me || String((g.src === 'Lichess' ? user.li : user.cc) || 'You').split(/[\s,;]+/)[0], w = g.color === 'white';
     return [g.moves, { white: w ? name : g.opp, black: w ? g.opp : name, whiteElo: w ? g.myRating : g.oppRating, blackElo: w ? g.oppRating : g.myRating,
       result: g.result === 'draw' ? '1/2-1/2' : (g.result === 'win') === w ? '1-0' : '0-1', date: new Date(g.date).toISOString().slice(0, 10), opening: g.openingFull || '', how: g.how, me: w ? 'w' : 'b', gid: g.id }, g.clocks || []];
   }
@@ -775,5 +781,6 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvPick').innerHTML = '<option value="">Choose one of your recent games…</option>' + list.map((g, i) => '<option value="' + i + '">' + (seen.has(g.id) ? '✓ ' : '') + new Date(g.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · ' + g.result + ' as ' + g.color + ' v ' + esc(api.short(g)) + ' · ' + esc(g.opening) + '</option>').join('');
   }
   recent().then(() => setTimeout(writeTales, 1500));
-  return { fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  const kit = { prepare, argsOf, label, item, keep, idOf, finder, endEval, pace };   // for the laptop analysis (lab.js)
+  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, openGame, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

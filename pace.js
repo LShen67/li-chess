@@ -28,9 +28,10 @@ export function initPace({ Engine, store, games }) {
   return {
     moves: () => Math.round(length() / 2),
     game(kind, depth) { const s = per(kind, depth); return s ? s * (length() + 1) / crewSize(power(), kind) : null; },
-    learn(kind, depth, positions, seconds) {
+    per,
+    learn(kind, depth, positions, seconds, engines) {   // engines: how many were at work, if not the usual number
       if (positions < 20 || !COST[kind][depth]) return;
-      const p = get(), real = p.real || (p.real = {}), k = kind + depth, now = seconds * crewSize(power(), kind) / positions;
+      const p = get(), real = p.real || (p.real = {}), k = kind + depth, now = seconds * (engines || crewSize(power(), kind)) / positions;
       real[k] = real[k] ? real[k] * 0.6 + now * 0.4 : now;
       store.set('pace', p);
     },

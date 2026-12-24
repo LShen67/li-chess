@@ -85,6 +85,7 @@
   .tno { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #FFD24A; color: #4A3000; font-size: 13px; font-weight: 700; flex: none; } .linky { border: 0; background: none; padding: 6px 0; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
   .targets details { border-bottom: 1px solid var(--line); } .targets summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; } .targets summary::-webkit-details-marker { display: none; } .targets summary::after { content: "›"; font-size: 20px; color: var(--soft); transition: transform .15s; } .targets details[open] summary::after { transform: rotate(90deg); } .targets .tn { margin-left: auto; font-size: 18px; font-weight: 700; } .targets .none { opacity: .55; }
   .tgame { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; width: 100%; margin: 0 0 8px; padding: 10px 12px; border: 0; border-radius: 10px; background: var(--tagbg); color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; } .tgame .note { margin: 0; font-weight: 400; }
+  .lab-who { display: flex; flex-wrap: wrap; gap: 10px; } .lab-p { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 16px 10px 12px; border-radius: 12px; background: var(--tagbg); color: var(--ink); font-size: 15px; cursor: pointer; } .lab-p input { width: 20px; height: 20px; margin: 0; flex: none; } .lab-p .note { margin: 0; }
   .avg { margin: 0 0 10px; font-weight: 600; } .bands { display: flex; flex-wrap: wrap; gap: 5px; margin: 12px 0 0; } .bands .ac { font-size: 12px; font-weight: 600; }
   /* every heading sorts: a faint arrow says so, and the one in use has a solid one. The tap area is bigger than it looks */
   .so { position: relative; border: 0; background: none; padding: 10px 0 15px; font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; } th[aria-sort=ascending] .so, th[aria-sort=descending] .so { color: var(--accent); }
@@ -214,11 +215,14 @@
     <button type="button" data-tab="practise">Practise</button>
     <button type="button" data-tab="review">Review</button>
     <button type="button" data-tab="hunt">Hunt</button>
+    <button type="button" data-tab="laptop" id="labTab" hidden>Laptop</button>
   </nav>
 
   <div class="newbar" id="newBar" hidden><span id="newSay" aria-live="polite"></span><button type="button" class="btn" id="newGo">Check new games</button><div class="progress"><i id="newDone"></i></div></div>
 
   <section class="tab on" id="tab-report"><p class="empty">Tap the settings button at the top right, enter a Chess.com or Lichess username, and tap <b>Load my games</b>.</p></section>
+
+  <section class="tab" id="tab-laptop"><div id="labOut"></div></section>
 
   <section class="tab" id="tab-hunt"><div id="huntOut"></div></section>
 

@@ -35,3 +35,5 @@ A reviewed game feeds everything else: its mistakes, puzzles and monsters come f
 The hunt limit (`limit.js`, off until a grown-up sets a password) closes the caves after a number of monsters in one go. Only a salted hash of the password is kept.
 
 Everyday use is one button, Check new games (`checkNew` in `app.js`): it fetches what was played since last time and gives the latest games a smart review. The app also does this by itself on opening, at most every half hour and for up to three games. Four tabs: Report, Practise (puzzles by target), Review and Hunt; everything else is behind the settings button. In the hunt a player can also catch the monsters in another player's games.
+
+On a computer there is a fifth tab, Laptop (`lab.js`): deep reviews of every player's games in one run, with one engine per core as far as memory allows (about 0.5 GB for each full one; four side by side were 3.5 times as fast as one). Phones and tablets don't show it: they get the results by sync.
