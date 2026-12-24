@@ -278,5 +278,5 @@ export function initHunt(api) {
     else if (what === 'setup') api.setup();
     else { clearTimeout(timer); page = what; fight = trophy = null; draw(); window.scrollTo(0, 0); }
   };
-  return { draw: () => { if (page !== 'fight' && !(document.activeElement && document.activeElement.id === 'huntKey' && api.limit.closed())) draw(); }, progress: (did, n) => { const s = $('huntStatus'); if (s) s.textContent = 'Looking for monsters… ' + did + ' of ' + n + ' games'; } };
+  return { playing: () => page === 'fight', draw: () => { if (page !== 'fight' && !(document.activeElement && document.activeElement.id === 'huntKey' && api.limit.closed())) draw(); }, progress: (did, n) => { const s = $('huntStatus'); if (s) s.textContent = 'Looking for monsters… ' + did + ' of ' + n + ' games'; } };
 }

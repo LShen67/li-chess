@@ -7,7 +7,7 @@ import { trendCard, pickFocus } from './trends.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened } from './limit.js';
 import { TARGETS, VERSION, targetOf } from './targets.js';
 import { strength } from './pace.js';
-import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE } from './sync.js';
+import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE, APP, unknown } from './sync.js';
 import qrcode from './vendor/qrcode.js';
 import { crewSize, cores, share } from './crew.js';
 import { playerGames, NeedsSignIn, signIn, signOut, finishSignIn, signedIn, signedInAs } from './lichess.js';
@@ -33,7 +33,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'guard', 'run', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'guard', 'run', 'extra', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
@@ -1012,7 +1012,7 @@ function known(list) {   // these players, as sync.js wants them; acc is every a
     p.acc = [...new Set([...(p.acc || []), ...accounts(u.cc).map((x) => 'c:' + x.toLowerCase()), ...accounts(u.li).map((x) => 'l:' + x.toLowerCase())])].sort();
   }
   savePeople();
-  return { gone: people.gone || [], same: people.same || {}, list: list.map((p) => ({ sid: p.sid, name: p.name, nameAt: p.nameAt || 0, acc: p.acc })).sort((x, y) => (x.sid < y.sid ? -1 : 1)) };
+  return { app: APP, gone: people.gone || [], same: people.same || {}, list: list.map((p) => ({ sid: p.sid, name: p.name, nameAt: p.nameAt || 0, acc: p.acc })).sort((x, y) => (x.sid < y.sid ? -1 : 1)) };
 }
 async function combine(all) {   // players here who turned out to be one person become one, keeping everything from each
   people.same = all.same;
@@ -1035,6 +1035,14 @@ async function combine(all) {   // players here who turned out to be one person 
 sync = initSync({
   show: () => { drawPeople(); drawSync(); },
   moved: () => moved,
+  update(to) {   // this page is older than another device's: fetch the new one, unless something is going on
+    if (busy() || (hunt && hunt.playing())) return;
+    let tried = {};
+    try { tried = JSON.parse(sessionStorage.getItem('chesscoach.update')) || {}; } catch (e) { /* none */ }
+    if (tried.to === to && tried.n >= 2) return;   // it didn't help: the message says what to do
+    try { sessionStorage.setItem('chesscoach.update', JSON.stringify({ to, n: tried.to === to ? tried.n + 1 : 1 })); } catch (e) { return; }
+    location.reload();
+  },
   everyone: () => people.list.map(({ id, sid }) => ({ id, sid })),
   // Who plays here. On a device joining the others, an unused "Player 1" steps aside for the people already there.
   async people(joining) {
@@ -1062,10 +1070,11 @@ sync = initSync({
     savePeople();
     drawPeople();
   },
-  progress: (id) => (id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null), guard: store.get('guard', null), run: store.get('run', null) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id), guard: store.get('guard', null, id), run: store.get('run', null, id) }),
+  progress: (id) => ({ ...store.get('extra', {}, id), ...(id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null), guard: store.get('guard', null), run: store.get('run', null) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id), guard: store.get('guard', null, id), run: store.get('run', null, id) }) }),
   setProgress(id, x, merge) {
     const all = merge(sync.api.progress(id), x);   // something may have been added here while the other device's was arriving
     quiet = true;
+    if (Object.keys(unknown(all)).length) store.set('extra', unknown(all), id);   // saved by a newer version: passed on untouched
     if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); Object.assign(TROPHIES, all.trophies); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
     for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus', 'guard', 'run']) if (all[k]) store.set(k, all[k], id);
     quiet = false;

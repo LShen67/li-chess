@@ -5,6 +5,9 @@
 import { strength } from './pace.js';
 import { mergeRun } from './limit.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/', KEEP = 100;
+// Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
+// older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
+export const APP = 1;
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */
@@ -23,7 +26,11 @@ function oneMonster(x, y) {
   const p = turn(x), q = turn(y), i = [0, 1, 2].find((k) => p[k] !== q[k]), t = i == null || p[i] > q[i] ? p : q;
   return { ...first(split(x), split(y)), stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15), ...(t[0] ? { seen: t[0], lvl: t[1], due: t[2] } : {}) };
 }
+const KNOWN = ['user', 'solved', 'analysis', 'monsters', 'trophies', 'guard', 'run', 'focus'];
+const rest = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !KNOWN.includes(k)));   // from a newer version: kept, though not understood
+export const unknown = rest;
 export const mergeProgress = (a, b) => ({
+  ...union(rest(a), rest(b), first),
   user: later(a.user, b.user) || null,
   solved: union(a.solved, b.solved, (x, y) => Math.min(x, y)),
   analysis: union(a.analysis, b.analysis, (x, y) => ((x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : first(x, y))),   // from the stronger check, then the newer way of labelling
@@ -80,7 +87,7 @@ export function mergePeople(a, b) {
       const all = list; list = []; all.forEach(add); again = true;
     }
   }
-  return { gone, list, same: Object.fromEntries(Object.keys(up).sort().map((x) => [x, find(x)])) };
+  return { app: Math.max(APP, a.app || 0, b.app || 0), gone, list, same: Object.fromEntries(Object.keys(up).sort().map((x) => [x, find(x)])) };
 }
 
 /* ----- talking to GitHub ----- */
@@ -129,6 +136,10 @@ export function initSync(api) {
     const shas = {};
     for (const f of await (await call('?t=' + Date.now())).json()) shas[f.name] = f.sha;
     const joining = !!shas['people.txt'] && !st.joined;
+    if (shas['people.txt'] && shas['people.txt'] !== ((st.files || {})['people.txt'] || {}).sha) {
+      const theirs = await fetched('people.txt');
+      if ((theirs.app || 0) > APP) { api.update(theirs.app); throw new Trouble('A newer Li Chess is out. Close it and open it again to carry on syncing.', 'old'); }
+    }
     let who = null;
     await file(shas, 'people.txt', async () => {
       const raw = await api.people(joining);
@@ -164,7 +175,7 @@ export function initSync(api) {
         return true;
       } catch (e) {
         if (!e.kind) console.error(e);
-        set(e.kind === 'offline' || e.kind === 'again' ? 'waiting' : 'trouble', e.kind === 'again' ? 'Another device is saving. It will try again shortly.' : e.kind ? e.message : 'Something went wrong while syncing. It will try again later.');
+        set(e.kind === 'offline' || e.kind === 'again' || e.kind === 'old' ? 'waiting' : 'trouble', e.kind === 'again' ? 'Another device is saving. It will try again shortly.' : e.kind ? e.message : 'Something went wrong while syncing. It will try again later.');
         if (e.kind !== 'key') soon(60000);
         return false;
       } finally { going = null; }
