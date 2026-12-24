@@ -7,6 +7,7 @@ import { trendCard, pickFocus, weekOf } from './trends.js';
 import { coachPage, catchCard } from './coach.js';
 import { dangerOf, dangerId, plyOf, askOf, trickOf } from './danger.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
+import { versusCard } from './versus.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
 import { led, takesBack } from './tactics.js';
@@ -308,7 +309,7 @@ function renderReport(games) {
   h += ratingCharts(games) + '</div>';
   const open = !!el.querySelector('.more[open]');
   setTimeout(drawLong, 0);
-  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
+  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><div id="versus"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
   reviewsChanged();
 }
 const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
@@ -360,6 +361,14 @@ function drawLong() {
   const all = Object.values(HISTORY), by = store.get('trendBy', 'games');
   $('catch').innerHTML = catchCard(all, recentSince(), span, buildPuzzles().filter((p) => p.gave && !SOLVED[p.id]).length, by === 'games30' ? 30 : 20);
   $('trend').innerHTML = trendCard(all, by);
+  drawVersus();
+}
+// Side by side with the other players, on a grown-up's report only: not for a player whose hunt has a limit
+async function drawVersus() {
+  const limited = store.get('guard', null), me = people.list.find((p) => p.id === WHO), others = people.list.filter((p) => p.id !== WHO);
+  const cards = limited && limited.on ? [] : await Promise.all(others.map(async (p) => versusCard({ name: me.name, records: Object.values(HISTORY) }, { name: p.name, records: Object.values((await idb.get('history', p.id)) || {}) }, esc)));
+  const el = $('versus'), html = cards.join('');
+  if (el && el.vs !== html) { el.innerHTML = html; el.vs = html; }   // left alone when nothing changed, so an open list stays open
 }
 function openCoach() {
   const me = people.list.find((p) => p.id === WHO), avg = document.querySelector('.avg .ac');
@@ -1257,7 +1266,7 @@ sync = initSync({
   async setHistory(id, x, merge) {
     let all = null;
     quiet = true; const saved = idb.update('history', (now) => (all = merge(now || {}, x)), id); quiet = false; await saved;
-    if (id === WHO && all) { Object.assign(HISTORY, all); drawLong(); }
+    if (id === WHO && all) { Object.assign(HISTORY, all); drawLong(); } else if (all) drawVersus();
   },
   reviews: async (id) => (await idb.get('reviews', id)) || { order: [], items: {} },
   async setReviews(id, x, merge) {

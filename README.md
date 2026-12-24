@@ -53,3 +53,5 @@ Two rates sum up the seven targets, on the Report, in the charts and on the coac
 The charts take every analysed game in sets of 20 (`setSize` in `history.js`), as ten hold too few chances to say much; with fewer than 30 games the sets are of ten. Sets of 30 can be chosen from 40 games on. The words beside them compare the same last two sets the charts end with.
 
 "What can they take now?" (`danger.js`): each chance a player gave away becomes a puzzle in two steps. First be the other player and find what the move allowed, then go back to before it and find a safer one. They are under Gave away on the Practise tab, and in the hunt as tricksters, one of the three caves while there are any. A quiet reply that didn't stand out by 5 points of winning chances is left out as too vague; it still counts in the giveaway rate.
+
+With two or more players, a report also shows its player side by side with the others over the last 30 games of each (`versus.js`). It isn't shown to a player whose hunt has a limit.
