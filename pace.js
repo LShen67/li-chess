@@ -9,7 +9,7 @@ const EASIER = 0.36;   // an ordinary position, met right after the one before i
 
 // How strong a review is, whichever engine made it: the full engine counts as two and a half steps deeper (a rule of thumb).
 // The strongest review of a game is the one that is kept, opened and synced.
-export const KEEP = 100;   // reviews kept for each player, the newest ones
+export const KEEP = 400;   // reviews kept for each player, the newest ones: room for six months of games and more
 export const strength = (r) => (r.depth || 0) + (r.eng === 'full' ? 2.5 : 0);
 export function howLong(s) {
   if (s < 55) return Math.max(5, Math.round(s / 5) * 5) + ' s';
