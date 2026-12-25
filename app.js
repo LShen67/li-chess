@@ -9,7 +9,7 @@ import { dangerOf, dangerId, plyOf, trickOf } from './danger.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
 import { versusCard } from './versus.js';
 import { momentsOf, momentsCard } from './moments.js';
-import { dayKey, daysOf, walk, streakStrip, streakPage, eventsOf, together, RULES } from './streak.js';
+import { dayKey, daysOf, walk, streakStrip, streakPage, wakeNote, eventsOf, together, RULES } from './streak.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus, gameFirst, asleep } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
 import { led, takesBack } from './tactics.js';
@@ -41,7 +41,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'extra', 'checked', 'topped', 'history', 'old', 'moments', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'woke', 'extra', 'checked', 'topped', 'history', 'old', 'moments', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
@@ -1049,6 +1049,10 @@ try {
     $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS,
     family: async () => (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id); return { name: p.name, games: g && g.games ? g.games.filter(counts) : [], analysis: store.get('analysis', {}, p.id) }; }))).filter((p) => p.games.some((g) => p.analysis[g.id])), trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, recent: recentOnly, search: () => analyseRecent(20), setup: () => { openTab('report'); openSettings(true); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
+    wake: {   // the day's game has come in: once a day on each device, the monsters wake up with a fanfare
+      due: () => gameFirst(store.get('guard', null)) && playedToday() && store.get('woke', '') !== dayKey(Date.now()),
+      note: () => { const x = myStreak(); return wakeNote(x.s, x.fresh, extraToday()); },
+      done: () => { store.set('woke', dayKey(Date.now())); seenMedals(); } },
     streak: { strip: () => { if (!GAMES.length) return ''; const x = myStreak(); return streakStrip(x.s, x.log, x.today, x.fresh, extraToday(), nudge()); }, today: todayNote, page: () => streakHtml(true), seen: seenMedals, family: familyStreaks },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }

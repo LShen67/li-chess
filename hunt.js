@@ -64,7 +64,7 @@ export function initHunt(api) {
 
   function draw() {
     clearTimeout(timer);
-    if (page === 'fight') drawFight(); else if (page === 'album') drawAlbum(); else if (page === 'shelf') drawShelf(); else if (page === 'trophy') drawTrophy(); else if (page === 'streak') drawStreak(); else drawCave();
+    if (page === 'fight') drawFight(); else if (page === 'album') drawAlbum(); else if (page === 'shelf') drawShelf(); else if (page === 'trophy') drawTrophy(); else if (page === 'streak') drawStreak(); else if (page === 'wake') drawWake(); else drawCave();
   }
   function top() {
     const r = rank(), n = total(), who = api.name();
@@ -96,6 +96,15 @@ export function initHunt(api) {
       : '<button class="h-btn sun" type="button" data-hunt="ask">Ask a grown-up</button>') + '</div><div class="h-row">' + albumButton() + '</div>';
     keyReady(typed);
   }
+  // The day's game is in: the monsters wake up, and what it won is shown. Once a day
+  let woke = '';   // what the game won, kept while the page is up: the medals stop being new once shown
+  function drawWake(first) {
+    if (first) woke = api.wake.note();
+    const three = all(mine()).filter((x) => !caught[x.id]).slice(0, 3), show = three.length ? three : [{ id: 'hello', size: 'big' }];
+    out.innerHTML = top() + '<div class="h-mid h-wake"><div class="wk-sky" aria-hidden="true"><i>✨</i><i>⭐</i><i>✨</i><i>🌟</i><i>✨</i></div><div class="wk-mons">' + show.map((x) => drawMonster(x.id, x.size, 'happy')).join('') + '</div><h2>The monsters are awake!</h2><p>You played today\'s game. Well done!</p>' + woke +
+      '<div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Let\'s hunt!</button></div></div>';
+    if (first) { api.wake.done(); play('win'); window.scrollTo(0, 0); }
+  }
   // Today's game first: the monsters sleep until a game has been played today (the app looks for it by itself)
   function drawAsleep() {
     const typed = $('huntKey') ? $('huntKey').value : '';
@@ -120,6 +129,7 @@ export function initHunt(api) {
   function drawCave() {
     if (api.limit.closed()) { drawClosed(); return; }
     if (api.gate.asleep()) { drawAsleep(); return; }
+    if (api.wake.due() && document.body.classList.contains('hunting')) { page = 'wake'; drawWake(true); return; }   // only when it will be seen
     asking = false; wrong = '';
     const g = api.busy() ? null : goldenOnes();
     if (g && g.left && !plain) {

@@ -170,6 +170,12 @@ export function streakStrip(s, log, today, fresh, extra, nudge) {
   return '<button type="button" class="sk-strip' + (s.today ? ' done' : '') + '" data-hunt="streak"><span class="sk-fire" aria-hidden="true">' + (s.run ? '🔥' : '✨') + '</span><span class="sk-n"><b>' + s.run + '</b> ' + (s.run === 1 ? 'day' : 'days') + ' in a row</span>' + shields(s) +
     '<span class="sk-say">' + (fresh.length ? '🏅 New medal: ' + fresh[0].name + '! Tap to see.' : say(s) + (extra ? ' You win an extra monster today!' : '') + (nudge ? ' ' + nudge : '')) + '</span>' + week(s, log, today) + '</button>';
 }
+// What is said when the day's game has just come in: the run, any new medal with its monster, a new shield
+export function wakeNote(s, fresh, extra) {
+  return '<p class="wk-run"><span aria-hidden="true">🔥</span> <b>' + days(s.run) + ' in a row!</b></p>' +
+    (fresh.length ? '<div class="wk-medals">' + fresh.map((m) => '<div class="wk-m"><span class="sk-b">' + medalArt(m) + '</span><b>New medal!</b><span>' + m.name + '</span></div>').join('') + '</div>' : '') +
+    (s.run && s.run % EVERY === 0 && s.shields ? '<p>🛡️ You won a shield! It saves your run if you miss a day.</p>' : '') + (extra ? '<p>🎁 One extra monster for you today!</p>' : '');
+}
 // The whole page: the run, this week, shields, medals, records, the month, and the family
 // o: { fresh: medals not yet shown, family: [{ name, s }], open: whether the cabinet starts open, link: whether to offer Lichess }
 export function streakPage(s, log, today, o, esc) {
