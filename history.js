@@ -1,7 +1,7 @@
 // The long view: one small record for every game ever analysed, kept when the game itself is long gone from the lists, for the
 // monthly and quarterly statistics. A record: { d: date, by: strength of the analysis, a: accuracy, x: blunders, b: brilliant,
 // g: great, c: colour, r: result, m: { target: missed }, f: { target: found },
-// o: { target: given away, to the opponent } }
+// o: { target: given away, to the opponent }, s: when its mistakes happened (moments.js) }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, total = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
 
@@ -11,7 +11,8 @@ export function recordOf(g, item, a) {   // item: its review; a: its mistakes an
   return { d: g.date, by: a.by, v: a.v, a: t.acc, x: t.blunder, b: t.brilliant, g: t.great, c: g.color[0], r: g.result[0], m, f: a.f || {}, o };
 }
 const flat = (o) => JSON.stringify(Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' ? Object.entries(v).sort() : v]).sort());
-export const stronger = (x, y) => (!x ? y : !y ? x : (x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : flat(x) >= flat(y) ? x : y);
+const told = (x) => (x.s ? x.s.by || 0 : -1);   // s: when its mistakes happened (moments.js), and from how strong a review
+export const stronger = (x, y) => (!x ? y : !y ? x : (x.by || 0) !== (y.by || 0) ? ((x.by || 0) > (y.by || 0) ? x : y) : (x.v || 0) !== (y.v || 0) ? ((x.v || 0) > (y.v || 0) ? x : y) : told(x) !== told(y) ? (told(x) > told(y) ? x : y) : flat(x) >= flat(y) ? x : y);
 export function mergeHistory(a, b) { const out = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {})) out[k] = stronger(out[k], v); return out; }
 
 // Games are taken in twenties, as ten hold too few chances to say much; in tens or fives while there are only a few.

@@ -197,7 +197,7 @@ export function initLab(api) {
         const more = depth === SMART && r.round++ < 3 ? kit.turningPoints(r).filter((i) => !r.close.has(i)) : [];
         if (more.length) { more.forEach((i) => r.close.add(i)); cut(r, more, 16); return; }
         open--; n++; did += r.fens.length; left -= r.fens.length;
-        const { p, g } = r.from, rec = api.record(g, kit.item(r));
+        const { p, g } = r.from, rec = api.record(g, kit.item(r), r);
         off(r.from);
         saving = saving.then(() => api.quietly(() => idb.update('history', (h) => ({ ...(h || {}), [g.id]: rec }), p.id))).then(() => api.recorded(p.id, g, rec));
         await saving;

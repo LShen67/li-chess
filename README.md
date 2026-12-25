@@ -62,4 +62,5 @@ Games from a tournament (`src: 'Tournament'`) come from no account, so they are 
 
 Solved puzzles are put away on every device (`toDo` in `app.js`), so Practise opens on the next one still to do; "Show the solved" brings them back. A sync that arrives in the middle of a puzzle never redraws it.
 
-Thinking time (`times.js`): accuracy and blunders by the seconds spent on a move, in the middlegame and the endgame, from the reviewed games in the lists. It is worked out on each device and not synced.
+
+When mistakes happen (`moments.js`): each game's record carries, for a few situations (only one good move, an unbalanced position, the move after the opponent's mistake, the moves after one's own, under two minutes on the clock), how many of the player's moves came in it and how many were mistakes. The card on the Report adds them up over the latest 30, 50 or 100 games, or all of them. The situations came out of a study of a year of games; a game without a review on the device keeps the counts it was given.

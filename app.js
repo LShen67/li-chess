@@ -8,7 +8,7 @@ import { coachPage, catchCard } from './coach.js';
 import { dangerOf, dangerId, plyOf, trickOf } from './danger.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
 import { versusCard } from './versus.js';
-import { timesOf, timesCard } from './times.js';
+import { momentsOf, momentsCard } from './moments.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
 import { led, takesBack } from './tactics.js';
@@ -40,7 +40,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'extra', 'checked', 'topped', 'history', 'old', 'times', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'extra', 'checked', 'topped', 'history', 'old', 'moments', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
@@ -312,7 +312,7 @@ function renderReport(games) {
   h += ratingCharts(games) + '</div>';
   const open = !!el.querySelector('.more[open]');
   setTimeout(drawLong, 0);
-  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><div id="times"></div><div id="versus"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
+  el.innerHTML = '<div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><div id="moments"></div><div id="versus"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
   reviewsChanged();
 }
 const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
@@ -368,17 +368,19 @@ function drawLong() {
   const all = Object.values(HISTORY), by = store.get('trendBy', 'games');
   $('catch').innerHTML = catchCard(all, recentSince(), span, buildPuzzles().filter((p) => p.gave && !SOLVED[p.id]).length, by === 'games30' ? 30 : 20);
   $('trend').innerHTML = trendCard(all, by);
+  $('moments').innerHTML = momentsCard(all, store.get('momN', 50));
   drawVersus();
 }
-// Accuracy and blunders by thinking time. A game is worked out once for each review of it, a few at a time, and kept here
+// When the mistakes happened (moments.js). A game is worked out once for each review of it, a few at a time, and kept here;
+// what was found goes into the game's record, for every device
 let timing = null;
-async function drawTimes(known) {
+async function drawMoments(known) {
   if (!review || !GAMES.length) return;
-  const mine = timing = {}, all = known || (await idb.get('reviews')) || { order: [], items: {} }, find = review.finder(all), kept = (await idb.get('times')) || {}, now = {}, V = 1;
+  const mine = timing = {}, all = known || (await idb.get('reviews')) || { order: [], items: {} }, find = review.finder(all), kept = (await idb.get('moments')) || {}, now = {}, V = 1;
   let fresh = 0;
   for (const g of recentOnly(GAMES)) {
     const id = find(g), it = id && all.items[id];
-    if (!it || !it.ev || !g.clocks || it.ev.length !== g.moves.length + 1) continue;
+    if (!it || !it.ev || it.ev.length !== g.moves.length + 1) continue;
     const mark = V + ':' + it.at;
     if (kept[g.id] && kept[g.id].mark === mark) { now[g.id] = kept[g.id]; continue; }
     await new Promise((ok) => setTimeout(ok, fresh ? 40 : 1500));   // gently: the page opens first, and can be used meanwhile
@@ -387,13 +389,14 @@ async function drawTimes(known) {
     if (r.error) continue;
     r.ev = it.ev; r.info = it.info;
     for (let i = 0; i < r.played.length; i++) review.kit.label(i, r);
-    now[g.id] = { mark, t: timesOf(g, r, phaseOf) };
-    if (++fresh % 10 === 0) await idb.set('times', { ...kept, ...now });   // so a closed page doesn't start all over again
+    now[g.id] = { mark, s: momentsOf(g, r, strength(it)) };
+    if (++fresh % 10 === 0) await idb.set('moments', { ...kept, ...now });   // so a closed page doesn't start all over again
   }
   if (timing !== mine) return;
-  if (fresh || Object.keys(kept).length !== Object.keys(now).length) await idb.set('times', now);
-  const el = $('times'), html = timesCard(Object.values(now).map((x) => x.t).filter(Boolean));
-  if (el && timing === mine && el.is !== html) { el.innerHTML = html; el.is = html; }
+  if (fresh || Object.keys(kept).length !== Object.keys(now).length) await idb.set('moments', now);
+  const add = {};   // into the records of the games, where this review says more than what is there
+  for (const [id, x] of Object.entries(now)) { const h = HISTORY[id]; if (h && x.s && (!h.s || (h.s.by || 0) < x.s.by)) add[id] = { ...h, s: x.s }; }   // never counts of equal strength for its own: two devices would keep undoing each other
+  if (Object.keys(add).length) { Object.assign(HISTORY, add); await idb.update('history', (h) => ({ ...(h || {}), ...add })); drawLong(); }
 }
 // Side by side with the other players, on a grown-up's report only: not for a player whose hunt has a limit
 async function drawVersus() {
@@ -425,6 +428,8 @@ $('tab-report').addEventListener('click', (e) => {
   if (e.target.closest('[data-targets],[data-gave]')) { pGave = !!e.target.closest('[data-gave]'); pFilter = 'all'; pNow = null; puzzlesOld = true; openTab('practise'); window.scrollTo(0, 0); return; }
   const by = e.target.closest('[data-by]'), sp = e.target.closest('[data-span]');
   if (by) { store.set('trendBy', by.getAttribute('data-by')); drawLong(); return; }
+  const mom = e.target.closest('[data-mom]');
+  if (mom) { store.set('momN', mom.getAttribute('data-mom')); drawLong(); return; }
   if (sp) { span = sp.getAttribute('data-span'); drawLong(); return; }
   if (e.target.closest('[data-coach]')) { openCoach(); return; }
   if (fo) { openPuzzle(fo.getAttribute('data-focus')); return; }
@@ -636,7 +641,7 @@ async function learnFrom(all) {
   }
   if (n) store.set('analysis', ANALYSIS);
   const fresh = {};   // and a small record of each, for good
-  for (const g of GAMES) { const id = find(g), it = id && all.items[id], a = ANALYSIS[g.id], h = HISTORY[g.id]; if (it && it.tot && a && a.f && (!h || h.by < a.by || (h.by === a.by && (h.v !== a.v || h.a !== it.tot[g.color === 'white' ? 'w' : 'b'].acc)))) fresh[g.id] = recordOf(g, it, a); }
+  for (const g of GAMES) { const id = find(g), it = id && all.items[id], a = ANALYSIS[g.id], h = HISTORY[g.id]; if (it && it.tot && a && a.f && (!h || h.by < a.by || (h.by === a.by && (h.v !== a.v || h.a !== it.tot[g.color === 'white' ? 'w' : 'b'].acc)))) fresh[g.id] = { ...recordOf(g, it, a), ...(h && h.s ? { s: h.s } : {}) }; }
   if (Object.keys(fresh).length) { Object.assign(HISTORY, fresh); await idb.update('history', (h) => ({ ...(h || {}), ...fresh })); }
   return n > 0;
 }
@@ -661,7 +666,7 @@ let taking = null, puzzlesOld = false;
 async function reviewsChanged(known) {
   const all = known || (await idb.get('reviews')) || { order: [], items: {} };
   drawRecent(all);
-  drawTimes(all);
+  drawMoments(all);
   if (taking) { taking = all; return; }   // one at a time; the latest goes next
   taking = all;
   for (let now = null; now !== taking;) {
@@ -1362,11 +1367,11 @@ if (isLaptop() && review) {   // a computer: offer its full power
       for (const [fn, names] of [[loadLichess, accounts(u.li)], [loadChessCom, accounts(u.cc)]]) for (const name of names) {
         let list = [];
         try { list = await fn(name, { max: Infinity, since }, progress); } catch (e) { failed = e instanceof NeedsSignIn || !failed ? e : failed; }
-        for (const g of list) { if (first.has(g.id) || ids.has(g.id)) continue; ids.add(g.id); got.push({ src: g.src, id: g.id, url: g.url, date: g.date, color: g.color, myRating: g.myRating, oppRating: g.oppRating, opp: g.opp, result: g.result, how: g.how, speed: g.speed, opening: g.opening, openingFull: g.openingFull, moves: g.moves, me: name }); }
+        for (const g of list) { if (first.has(g.id) || ids.has(g.id)) continue; ids.add(g.id); got.push({ src: g.src, id: g.id, url: g.url, date: g.date, color: g.color, myRating: g.myRating, oppRating: g.oppRating, opp: g.opp, result: g.result, how: g.how, speed: g.speed, opening: g.opening, openingFull: g.openingFull, moves: g.moves, clocks: g.clocks, base: g.base, inc: g.inc, me: name }); }
       }
       return { games: got.sort((x, y) => y.date - x.date), failed };
     },
-    record: (g, it) => recordOf(g, it, summarise(g, it)), recorded: (id, g, r) => { if (id === WHO) { HISTORY[g.id] = stronger(HISTORY[g.id], r); drawLong(); } },
+    record: (g, it, r) => ({ ...recordOf(g, it, summarise(g, it)), ...(r ? { s: momentsOf(g, r, strength(it)) } : {}) }), recorded: (id, g, r) => { if (id === WHO) { HISTORY[g.id] = stronger(HISTORY[g.id], r); drawLong(); } },
     quietly: (fn) => { quiet = true; try { return fn(); } finally { quiet = false; } }, send: () => sync.soon(0), synced: () => sync.on() });
 }
 const redraw = () => { if (GAMES.length && !running) showAll(); else if (hunt) hunt.draw(); };
