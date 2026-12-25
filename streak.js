@@ -10,6 +10,7 @@ const weekday = (k) => (at(k).getDay() + 6) % 7;   // Monday is 0
 const nice = (k) => { const d = at(k); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 const days = (n) => n + ' day' + (n === 1 ? '' : 's');
 export const EVERY = 5, HOLD = 2;   // a shield for every five days in a row; two at most
+export const RULES = 2;   // 2: medals are won only from the day the player first saw them, not for games long past
 
 // The log: games on each day. kept: the log so far; history: every game's small record; games: the games on the device.
 // A day never loses games, so one that has left the device is still counted.
@@ -25,18 +26,20 @@ export function daysOf(kept, history, games) {
 export function mergeStreak(a, b) {
   if (!a || !b) return a || b || null;
   const d = { ...a.days }; for (const [k, v] of Object.entries(b.days || {})) d[k] = Math.max(d[k] || 0, v);
-  return { days: Object.fromEntries(Object.entries(d).sort()), from: !a.from || !b.from ? a.from || b.from || null : a.from < b.from ? a.from : b.from, seen: { ...(b.seen || {}), ...(a.seen || {}) } };
+  const days = Object.fromEntries(Object.entries(d).sort()), v = (x) => x.v || 1;
+  if (v(a) !== v(b)) { const top = v(a) > v(b) ? a : b; return { v: v(top), days, from: top.from || null, seen: { ...(top.seen || {}) } }; }   // kept under older rules: only its days still count
+  return { v: v(a), days, from: !a.from || !b.from ? a.from || b.from || null : a.from < b.from ? a.from : b.from, seen: { ...(b.seen || {}), ...(a.seen || {}) } };
 }
 
-const RUNS = [[3, 'bronze'], [7, 'silver'], [14, 'gold'], [30, 'gold'], [50, 'diamond'], [100, 'diamond']], GAMES = [[25, 'bronze'], [50, 'bronze'], [100, 'silver'], [200, 'gold'], [300, 'gold'], [500, 'diamond']];
+const RUNS = [[1, 'bronze'], [2, 'bronze'], [3, 'bronze'], [7, 'silver'], [14, 'gold'], [30, 'gold'], [50, 'diamond'], [100, 'diamond']], GAMES = [[5, 'bronze'], [10, 'bronze'], [25, 'silver'], [50, 'silver'], [100, 'gold'], [200, 'gold'], [500, 'diamond']];
 // Every medal: id, name, how it is won, the colour of its ring, whether it stays a surprise until won, and its own little
 // monster: [colour, eyes, what is on its head, mouth]. chip: what the small disc says (a number, or a picture)
-const LOOK = { run3: ['#FF9A73', 1, 'ears', 0], run7: ['#63D8C4', 2, 'feelers', 0], run14: ['#B79CFF', 3, 'horns', 0], run30: ['#FF8AB8', 2, 'spikes', 1], run50: ['#8BD45A', 1, 'horns', 2], run100: ['#FFD24A', 2, 'crown', 0],
+const LOOK = { run1: ['#FFD9A0', 2, 'tuft', 1], run2: ['#9FE3FF', 1, 'feelers', 2], games5: ['#C3F0A8', 2, 'ears', 0], games10: ['#FFB3C7', 3, 'feelers', 1], run3: ['#FF9A73', 1, 'ears', 0], run7: ['#63D8C4', 2, 'feelers', 0], run14: ['#B79CFF', 3, 'horns', 0], run30: ['#FF8AB8', 2, 'spikes', 1], run50: ['#8BD45A', 1, 'horns', 2], run100: ['#FFD24A', 2, 'crown', 0],
   record: ['#FF6B6B', 2, 'tuft', 1], week: ['#6FB7FF', 2, 'ears', 2], month10: ['#9BE8A8', 1, 'feelers', 1], month20: ['#D7A6FF', 3, 'spikes', 0],
-  games25: ['#57C7E3', 2, 'tuft', 0], games50: ['#FFC08A', 2, 'horns', 1], games100: ['#A8E063', 3, 'ears', 2], games200: ['#FF9FD6', 1, 'spikes', 0], games300: ['#7CE0D3', 2, 'spikes', 2], games500: ['#FFE27A', 3, 'crown', 1],
+  games25: ['#57C7E3', 2, 'tuft', 0], games50: ['#FFC08A', 2, 'horns', 1], games100: ['#A8E063', 3, 'ears', 2], games200: ['#FF9FD6', 1, 'spikes', 0], games500: ['#FFE27A', 3, 'crown', 1],
   double: ['#FFB86B', 2, 'feelers', 1], back: ['#B5E48C', 2, 'tuft', 2], weekend: ['#FF8FA3', 1, 'tuft', 0], shield: ['#8EC5FF', 2, 'horns', 0], tournament: ['#E0B3FF', 2, 'ears', 1] };
 const MEDALS = [
-  ...RUNS.map(([n, tier]) => ({ id: 'run' + n, chip: String(n), name: n + ' in a row', how: 'Play on ' + n + ' days in a row', tier, run: n })),
+  ...RUNS.map(([n, tier]) => ({ id: 'run' + n, chip: String(n), name: n === 1 ? 'First day' : n + ' in a row', how: n === 1 ? 'Play a game today' : 'Play on ' + n + ' days in a row', tier, run: n })),
   { id: 'record', chip: '🚀', name: 'Record breaker', how: 'Beat your longest run', tier: 'gold' },
   { id: 'week', chip: '📅', name: 'Perfect week', how: 'Play every day from Monday to Sunday', tier: 'silver' },
   { id: 'month10', chip: '10', name: '10-day month', how: 'Play on 10 days in one month', tier: 'bronze' },
@@ -73,11 +76,13 @@ export function medalArt(m, hidden) {
     (hidden ? '' : '<circle cx="94" cy="94" r="19" fill="#fff"/><circle cx="94" cy="94" r="16" fill="' + t[1] + '"/><text x="94" y="' + (small === 13 ? 99 : 100) + '" font-size="' + small + '" fill="' + (m.tier === 'bronze' ? '#fff' : t[2]) + '" ' + FONT + '>' + chip + '</text>') + '</svg>';
 }
 
-// log: games on each day. today: its key. from: the day shields began (runs before it had none). also: { tournament: day }
+// log: games on each day. today: its key. from: the day the player first saw this: shields and medals count from then,
+// so nothing is handed out for games long past; the records look at every day. also: { tournament: day }
 export function walk(log, today, from, also = {}) {
   const keys = Object.keys(log || {}).filter((k) => log[k] > 0 && k <= today).sort(), won = {}, saved = [], month = {};
-  const s = { run: 0, best: 0, bestEnd: null, base: 0, shields: 0, toShield: EVERY, saved, today: !!(log && log[today]), played: keys.length, games: 0, won, month, most: 0, mostDay: null, first: keys[0] || null };
+  const s = { mrun: 0, mgames: 0, run: 0, best: 0, bestEnd: null, base: 0, shields: 0, toShield: EVERY, saved, today: !!(log && log[today]), played: keys.length, games: 0, won, month, most: 0, mostDay: null, first: keys[0] || null };
   const win = (id, k) => { if (!won[id]) won[id] = k; };
+  const since = {};   // days played in each month, from the start
   let last = null;
   for (let k = keys[0]; k && k <= today; k = plus(k, 1)) {
     const n = log[k] || 0;
@@ -86,25 +91,29 @@ export function walk(log, today, from, also = {}) {
       if (from && k >= from && s.run % EVERY === 0 && s.shields < HOLD) s.shields++;
       const m = k.slice(0, 7); month[m] = (month[m] || 0) + 1;
       if (n > s.most) { s.most = n; s.mostDay = k; }
-      for (const [r] of RUNS) if (s.run >= r) win('run' + r, k);
-      for (const [g] of GAMES) if (s.games >= g) win('games' + g, k);
-      if (month[m] >= 10) win('month10', k); if (month[m] >= 20) win('month20', k);
-      if (n >= 2) win('double', k);
-      if (last && (at(k) - at(last)) / 864e5 > 7.5) win('back', k);
-      if (weekday(k) === 6 && log[plus(k, -1)]) win('weekend', k);
-      if (weekday(k) === 6 && [1, 2, 3, 4, 5, 6].every((i) => log[plus(k, -i)])) win('week', k);
-      if (from && k >= from && s.base >= 2 && s.run > s.base) win('record', k);
+      if (from && k >= from) {
+        s.mrun++; s.mgames += n; since[m] = (since[m] || 0) + 1;
+        for (const [r] of RUNS) if (s.mrun >= r) win('run' + r, k);
+        for (const [g] of GAMES) if (s.mgames >= g) win('games' + g, k);
+        if (since[m] >= 10) win('month10', k); if (since[m] >= 20) win('month20', k);
+        if (n >= 2) win('double', k);
+        if (last && last >= from && (at(k) - at(last)) / 864e5 > 7.5) win('back', k);
+        if (weekday(k) === 6 && plus(k, -1) >= from && log[plus(k, -1)]) win('weekend', k);
+        if (weekday(k) === 6 && plus(k, -6) >= from && [1, 2, 3, 4, 5, 6].every((i) => log[plus(k, -i)])) win('week', k);
+        if (s.base >= 2 && s.run > s.base) win('record', k);
+      }
       last = k;
     } else if (k !== today) {   // today can still be played
-      if (s.shields > 0) { s.shields--; saved.push(k); win('shield', k); } else s.run = 0;
+      if (s.shields > 0) { s.shields--; saved.push(k); win('shield', k); } else s.run = s.mrun = 0;
     }
     if (s.run > s.best) { s.best = s.run; s.bestEnd = k; }
     if (!from || k < from) s.base = s.best;
   }
-  if (also.tournament) win('tournament', also.tournament);
+  if (also.tournament && from && also.tournament >= from) win('tournament', also.tournament);
   s.toShield = EVERY - (s.run % EVERY);
-  s.medals = MEDALS.map((m) => ({ ...m, got: won[m.id] || null, at: m.run ? Math.min(s.run, m.run) : m.games ? Math.min(s.games, m.games) : null, of: m.run || m.games || null }));
+  s.medals = MEDALS.map((m) => ({ ...m, got: won[m.id] || null, at: m.run ? Math.min(s.mrun, m.run) : m.games ? Math.min(s.mgames, m.games) : null, of: m.run || m.games || null }));
   s.next = s.medals.find((m) => m.run && !m.got) || null;
+  s.got = s.medals.filter((m) => m.got).length;
   const top = Object.entries(month).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? 1 : -1))[0];
   s.topMonth = top ? { key: top[0], n: top[1] } : null;
   s.thisMonth = month[today.slice(0, 7)] || 0;
@@ -122,6 +131,7 @@ function week(s, log, today) {
   return '<div class="sk-week" role="img" aria-label="This week">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((c, i) => { const k = plus(mon, i), cls = log[k] ? 'on' : s.saved.includes(k) ? 'saved' : k > today ? 'later' : k === today ? '' : 'off'; return '<span class="' + cls + (k === today ? ' now' : '') + '"><i>' + (log[k] ? '✓' : s.saved.includes(k) ? '🛡️' : '') + '</i>' + c + '</span>'; }).join('') + '</div>';
 }
 const say = (s) => (s.today ? (s.run > 1 ? 'Today\'s game is done. That\'s ' + days(s.run) + ' in a row!' : 'Today\'s game is done. Play tomorrow to start a run!')
+  : !s.got ? 'Play one game today to win your first medal!'
   : s.run ? 'Play one game today to make it ' + days(s.run + 1) + ' in a row.' : 'Play one game today to start a new run.');
 const shields = (s) => '<span class="sk-sh" title="Shields">' + Array.from({ length: HOLD }, (_, i) => '<i class="' + (i < s.shields ? 'on' : '') + '">🛡️</i>').join('') + '</span>';
 const shieldSay = (s) => (s.shields >= HOLD ? 'You have both shields. A shield saves your run if you miss a day.' : (s.shields ? 'You have ' + s.shields + ' shield. ' : 'A shield saves your run if you miss a day. ') + (s.run ? 'Next shield in ' + days(s.toShield) + '.' : 'Win one with ' + EVERY + ' days in a row.'));
@@ -139,11 +149,11 @@ export function streakPage(s, log, today, o, esc) {
   const fam = (o.family || []).map((f) => '<div class="sk-fam"><b>' + esc(f.name) + '</b><span>' + (f.s.run ? '🔥 ' + days(f.s.run) + ' in a row' : 'No run yet') + '</span><span>' + (f.s.today ? '✓ played today' : 'not yet today') + '</span><span>best ' + f.s.best + '</span></div>').join('');
   return '<div class="sk-top' + (s.today ? ' done' : '') + '"><div class="sk-big"><span class="sk-fire" aria-hidden="true">' + (s.run ? '🔥' : '✨') + '</span><b>' + s.run + '</b><span>' + (s.run === 1 ? 'day' : 'days') + ' in a row</span></div>' +
     '<div class="sk-side"><p class="sk-say">' + say(s) + (o.extra ? ' You win an extra monster today!' : '') + '</p>' + week(s, log, today) + '<p class="sk-note">' + shields(s) + ' ' + shieldSay(s) + '</p>' +
-    (s.next ? '<p class="sk-note">Next medal: <b>' + s.next.name + '</b>, ' + days(s.next.run - s.run) + ' to go. Your longest run is ' + days(s.best) + '.</p>' : '') +
-    (o.link && !s.today ? '<p class="sk-go"><a class="sk-play" href="https://lichess.org/" target="_blank" rel="noopener">Play on Lichess</a><button type="button" class="sk-check" data-streak="check">I\'ve played!</button></p>' : '') + '</div></div>' +
+    (s.next ? '<p class="sk-note">Next medal: <b>' + s.next.name + '</b>. ' + (s.next.run - s.mrun > 1 ? days(s.next.run - s.mrun) + ' to go.' : s.today ? 'Play tomorrow to win it!' : 'Play today to win it!') + ' Your longest run is ' + days(s.best) + '.</p>' : '') +
+    (o.link && !s.today ? '<p class="sk-go"><a class="sk-play" href="https://lichess.org/" target="_blank" rel="noopener">Play on Lichess</a></p>' : '') + '</div></div>' +
     (fam ? '<div class="sk-fams">' + fam + '</div>' : '') +
     '<details class="sk-more"' + (o.open ? ' open' : '') + '><summary>🏅 Medals: ' + got + ' of ' + s.medals.length + (o.fresh.length ? ' <span class="sk-tag">' + o.fresh.length + ' new</span>' : '') + '</summary><div class="sk-medals">' + s.medals.map((m) => badge(m, isNew.has(m.id))).join('') + '</div>' +
     '<h3>Records</h3><div class="sk-recs">' + rec.map(([k, v]) => '<div><span>' + k + '</span><b>' + v + '</b></div>').join('') + '</div>' +
     '<h3>' + MONTH[mo] + ': ' + days(s.thisMonth) + ' played</h3><div class="sk-cal"><i>M</i><i>T</i><i>W</i><i>T</i><i>F</i><i>S</i><i>S</i>' + cells + '</div>' +
-    '<p class="sk-note">A day counts when you finish one rapid or classical game of more than ' + o.short + ' moves, win or lose. A shield is used by itself when you miss a day.</p></details>';
+    '<p class="sk-note">A day counts when you finish one rapid or classical game of more than ' + o.short + ' moves, win or lose. A shield is used by itself when you miss a day. Medals and shields count from ' + nice(o.from) + '; the records look at every game.</p></details>';
 }

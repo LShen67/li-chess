@@ -316,11 +316,10 @@ export function initHunt(api) {
   }
 
   out.onclick = (e) => {
-    const sq = e.target.closest('[data-sq]'), pick = e.target.closest('[data-pick]'), won = e.target.closest('[data-trophy]'), st = e.target.closest('[data-streak]'), gold = e.target.closest('[data-golden]'), who = e.target.closest('[data-whose]'), b = e.target.closest('[data-hunt]');
+    const sq = e.target.closest('[data-sq]'), pick = e.target.closest('[data-pick]'), won = e.target.closest('[data-trophy]'), gold = e.target.closest('[data-golden]'), who = e.target.closest('[data-whose]'), b = e.target.closest('[data-hunt]');
     if (who) { whose = who.getAttribute('data-whose'); skip = 0; draw(); return; }
     if (gold) { const id = gold.getAttribute('data-golden'), g = goldenOnes(), x = g && g.list.find((y) => y.id === id); begin(id, !!x && !x.got); return; }
     if (won) { showTrophy(won.getAttribute('data-trophy')); return; }
-    if (st) { st.disabled = true; st.textContent = 'Looking…'; api.streak.check(); return; }
     if (sq) { if (page === 'fight') tap(sq.getAttribute('data-sq')); return; }
     if (pick) { begin(pick.getAttribute('data-pick')); return; }
     if (!b) return;
