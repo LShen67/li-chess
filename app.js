@@ -10,7 +10,7 @@ import { recordOf, stronger, mergeHistory } from './history.js';
 import { versusCard } from './versus.js';
 import { momentsOf, momentsCard } from './moments.js';
 import { dayKey, daysOf, walk, streakStrip, streakPage, eventsOf, together, RULES } from './streak.js';
-import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
+import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus, gameFirst, asleep } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
 import { led, takesBack } from './tactics.js';
 import { strength } from './pace.js';
@@ -419,6 +419,7 @@ function seenMedals() {
   const x = myStreak(), kept = store.get('streak', null);
   if (kept && x.fresh.length) store.set('streak', { ...kept, seen: { ...kept.seen, ...Object.fromEntries(x.fresh.map((m) => [m.id, 1])) } });
 }
+const sleeping = () => asleep(store.get('guard', null), store.get('run', null), playedToday(), dayKey(Date.now()));   // the hunt waits for today's game
 const playedToday = () => { const k = dayKey(Date.now()); return GAMES.some((g) => dayKey(g.date) === k); };
 const guardNow = () => { const g = store.get('guard', null); return g && g.on && playedToday() ? { ...g, limit: g.limit + 1 } : g; };   // today's game earns one more monster
 const extraToday = () => { const g = store.get('guard', null); return !!(g && g.on && playedToday() && !closed(g, store.get('run', null))); };   // nothing to promise while the caves are closed
@@ -1043,7 +1044,8 @@ try {
     closed: () => closed(store.get('guard', null), store.get('run', null)),
     left: () => { const g = guardNow(); return g && g.on ? Math.max(0, g.limit - soFar(store.get('run', null))) : null; },
     count: () => store.set('run', caughtOne(guardNow(), store.get('run', null))),
-    open: async (text) => { const wrong = await checkPassword(text); if (!wrong) { store.set('run', opened(store.get('run', null) || {})); drawPeople(); drawLimit(); } return wrong; } },
+    open: async (text) => { const wrong = await checkPassword(text); if (!wrong) { store.set('run', opened(store.get('run', null) || {}, Date.now(), dayKey(Date.now()))); drawPeople(); drawLimit(); } return wrong; } },
+    gate: { asleep: () => sleeping(), looking: () => !!checking, blind: () => { const u = store.get('user', null); return !u || (!u.cc && !signedIn()); } },   // blind: this device isn't signed in to Lichess, so it can't see new games itself   // today's game first: the caves wait for it
     $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS,
     family: async () => (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id); return { name: p.name, games: g && g.games ? g.games.filter(counts) : [], analysis: store.get('analysis', {}, p.id) }; }))).filter((p) => p.games.some((g) => p.analysis[g.id])), trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, recent: recentOnly, search: () => analyseRecent(20), setup: () => { openTab('report'); openSettings(true); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
@@ -1146,6 +1148,7 @@ async function checkNew(auto) {
   drawBar('Looking for new games…', 0);
   try {
     problems = await loadGames(true);
+    if (hunt) hunt.draw();   // today's game may have come in: the caves open at once, before any reviewing
     if (!$('liSign').hidden && !auto) { openSettings(true); showSetup(true); }   // Lichess wants a sign-in: offer it now, and carry on with the games already here
     const fresh = GAMES.filter((g) => !had.has(g.id)).length, away = auto && ($('tab-review').classList.contains('on') || document.hidden || (hunt && hunt.playing()));   // don't take the board away from someone using it
     const todo = mine.stop || away ? [] : (await unreviewed(auto ? GAMES.slice(0, 5) : GAMES)).slice(0, auto ? 3 : 10);
@@ -1161,7 +1164,7 @@ async function checkNew(auto) {
 }
 function autoCheck() {   // on opening the app, or coming back to it, at most every half an hour (five minutes until today's game is in)
   const u = store.get('user', null);
-  if (!GAMES.length || !u || checking || busy() || document.hidden || navigator.onLine === false || Date.now() - (store.get('checked', 0) || 0) < (playedToday() ? 18e5 : 3e5)) return;   // sooner while today's game is still to come
+  if (!GAMES.length || !u || checking || busy() || document.hidden || navigator.onLine === false || Date.now() - (store.get('checked', 0) || 0) < (playedToday() ? 18e5 : sleeping() ? 6e4 : 3e5)) return;   // sooner while today's game is still to come
   if (!u.cc && !signedIn()) return;   // Lichess needs a sign-in on this device; another one may bring the games by sync
   checkNew(true);
 }
@@ -1283,8 +1286,8 @@ function drawLimit() {
   if (!box || box.hidden || box.contains(document.activeElement)) return;   // not while a password is being typed
   const name = esc(me ? me.name : 'This player'), pick = '<label style="min-width:150px">Close the caves after<select id="liN">' + [5, 8, 10, 15, 20].map((n) => '<option value="' + n + '"' + (n === ((g && g.limit) || 8) ? ' selected' : '') + '>' + n + ' monsters</option>').join('') + '</select></label>', field = (id, text) => '<label style="min-width:150px">' + text + '<input id="' + id + '" type="password" autocomplete="off" maxlength="40"></label>';
   box.innerHTML = '<h3>Hunt limit for ' + name + '</h3>' + (g && g.on
-    ? '<p style="margin:0 0 10px">On. After ' + g.limit + ' monsters in one go the caves close, and only your password opens them.' + (closed(g, run) ? ' <b>They are closed now.</b>' : '') + '</p><div class="row" style="align-items:flex-end">' + field('liOld', 'Your password') + (closed(g, run) ? '<button class="btn" type="button" data-limit="open">Open the caves</button>' : '') + '<button class="btn ghost" type="button" data-limit="off">Turn off</button></div>'
-    : '<p style="margin:0 0 10px">After this many monsters in one go the caves close, until you type a password. Choose one ' + name + ' won\'t guess, and not one you use anywhere else.</p><div class="row" style="align-items:flex-end">' + pick + field('liNew', 'New password') + field('liTwo', 'Again') + '<button class="btn" type="button" data-limit="on">Turn on</button></div>') +
+    ? '<p style="margin:0 0 6px">On. After ' + g.limit + ' monsters in one go the caves close, and only your password opens them.' + (closed(g, run) ? ' <b>They are closed now.</b>' : '') + '</p><p style="margin:0 0 10px"><b>Today\'s game first: ' + (gameFirst(g) ? 'on' : 'off') + '.</b> ' + (gameFirst(g) ? 'Each day the caves stay shut until ' + name + ' has played a game' + (sleeping() ? '. <b>They are waiting for today\'s game now.</b>' : '.') : 'The hunt is open before the day\'s game.') + '</p><div class="row" style="align-items:flex-end">' + field('liOld', 'Your password') + (closed(g, run) || sleeping() ? '<button class="btn" type="button" data-limit="open">Open the caves' + (sleeping() ? ' for today' : '') + '</button>' : '') + '<button class="btn ghost" type="button" data-limit="first">' + (gameFirst(g) ? 'Hunt without a game first' : 'Today\'s game first') + '</button><button class="btn ghost" type="button" data-limit="off">Turn off the limit</button></div>'
+    : '<p style="margin:0 0 10px">After this many monsters in one go the caves close, until you type a password. Choose one ' + name + ' won\'t guess, and not one you use anywhere else.</p><div class="row" style="align-items:flex-end">' + pick + field('liNew', 'New password') + field('liTwo', 'Again') + '<button class="btn" type="button" data-limit="on">Turn on</button></div><label class="check" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="liFirst" checked> Today\'s game first: the caves stay shut each day until ' + name + ' has played a game</label>') +
     '<p class="note" id="liSay" aria-live="polite"></p>';
 }
 $('limitCard').onclick = async (e) => {
@@ -1294,12 +1297,13 @@ $('limitCard').onclick = async (e) => {
     const p = $('liNew').value;
     if (p.length < 4) { say2('Use at least 4 letters or numbers.'); return; }
     if (p !== $('liTwo').value) { say2('The two don\'t match. Type them again.'); return; }
-    store.set('guard', await makeGuard(p, +$('liN').value));
+    store.set('guard', await makeGuard(p, +$('liN').value, $('liFirst').checked));
     store.set('run', { n: 0, last: 0, shut: 0, open: Date.now() });
   } else {
     const wrong = await checkPassword($('liOld').value);
     if (wrong) { say2(wrong); $('liOld').value = ''; return; }
-    if (what === 'open') store.set('run', opened(store.get('run', null) || {}));
+    if (what === 'open') store.set('run', opened(store.get('run', null) || {}, Date.now(), dayKey(Date.now())));
+    else if (what === 'first') { const g = store.get('guard', null); store.set('guard', { ...g, first: !gameFirst(g), at: Date.now() }); }
     else store.set('guard', { on: false, at: Date.now() });
   }
   if (document.activeElement) document.activeElement.blur();
@@ -1470,6 +1474,7 @@ $('liOut').onclick = async () => { await signOut(); account(); $('loadStatus').t
 $('load').onclick = () => loadGames();
 $('newGo').onclick = () => { if (checking) { checking.stop = true; if (review) review.stop(); } else checkNew(false); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) autoCheck(); });
+setInterval(() => { if (sleeping()) autoCheck(); }, 6e4);   // while the hunt waits for today's game, keep looking for it
 $('change').onclick = () => showSetup(true);
 for (const id of ['cc', 'li']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') loadGames(); });
 drawPeople();
