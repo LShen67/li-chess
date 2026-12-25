@@ -29,20 +29,49 @@ export function mergeStreak(a, b) {
 }
 
 const RUNS = [[3, 'bronze'], [7, 'silver'], [14, 'gold'], [30, 'gold'], [50, 'diamond'], [100, 'diamond']], GAMES = [[25, 'bronze'], [50, 'bronze'], [100, 'silver'], [200, 'gold'], [300, 'gold'], [500, 'diamond']];
-// Every medal: id, picture, name, how it is won, colour, and whether it stays a surprise until won
+// Every medal: id, name, how it is won, the colour of its ring, whether it stays a surprise until won, and its own little
+// monster: [colour, eyes, what is on its head, mouth]. chip: what the small disc says (a number, or a picture)
+const LOOK = { run3: ['#FF9A73', 1, 'ears', 0], run7: ['#63D8C4', 2, 'feelers', 0], run14: ['#B79CFF', 3, 'horns', 0], run30: ['#FF8AB8', 2, 'spikes', 1], run50: ['#8BD45A', 1, 'horns', 2], run100: ['#FFD24A', 2, 'crown', 0],
+  record: ['#FF6B6B', 2, 'tuft', 1], week: ['#6FB7FF', 2, 'ears', 2], month10: ['#9BE8A8', 1, 'feelers', 1], month20: ['#D7A6FF', 3, 'spikes', 0],
+  games25: ['#57C7E3', 2, 'tuft', 0], games50: ['#FFC08A', 2, 'horns', 1], games100: ['#A8E063', 3, 'ears', 2], games200: ['#FF9FD6', 1, 'spikes', 0], games300: ['#7CE0D3', 2, 'spikes', 2], games500: ['#FFE27A', 3, 'crown', 1],
+  double: ['#FFB86B', 2, 'feelers', 1], back: ['#B5E48C', 2, 'tuft', 2], weekend: ['#FF8FA3', 1, 'tuft', 0], shield: ['#8EC5FF', 2, 'horns', 0], tournament: ['#E0B3FF', 2, 'ears', 1] };
 const MEDALS = [
-  ...RUNS.map(([n, tier]) => ({ id: 'run' + n, icon: '🔥', name: n + ' in a row', how: 'Play on ' + n + ' days in a row', tier, run: n })),
-  { id: 'record', icon: '🚀', name: 'Record breaker', how: 'Beat your longest run', tier: 'gold' },
-  { id: 'week', icon: '📅', name: 'Perfect week', how: 'Play every day from Monday to Sunday', tier: 'silver' },
-  { id: 'month10', icon: '🗓️', name: '10-day month', how: 'Play on 10 days in one month', tier: 'bronze' },
-  { id: 'month20', icon: '🗓️', name: '20-day month', how: 'Play on 20 days in one month', tier: 'gold' },
-  ...GAMES.map(([n, tier]) => ({ id: 'games' + n, icon: '♟️', name: n + ' games', how: 'Play ' + n + ' games', tier, games: n })),
-  { id: 'double', icon: '✌️', name: 'Double day', how: 'Two games in one day', tier: 'bronze', secret: true },
-  { id: 'back', icon: '🦘', name: 'Bounce back', how: 'Came back after a week away', tier: 'bronze', secret: true },
-  { id: 'weekend', icon: '🎈', name: 'Weekend player', how: 'Played on Saturday and on Sunday', tier: 'bronze', secret: true },
-  { id: 'shield', icon: '🛡️', name: 'Saved by a shield', how: 'A shield kept your run going', tier: 'silver', secret: true },
-  { id: 'tournament', icon: '🏟️', name: 'Tournament player', how: 'Played in a tournament', tier: 'silver', secret: true },
+  ...RUNS.map(([n, tier]) => ({ id: 'run' + n, chip: String(n), name: n + ' in a row', how: 'Play on ' + n + ' days in a row', tier, run: n })),
+  { id: 'record', chip: '🚀', name: 'Record breaker', how: 'Beat your longest run', tier: 'gold' },
+  { id: 'week', chip: '📅', name: 'Perfect week', how: 'Play every day from Monday to Sunday', tier: 'silver' },
+  { id: 'month10', chip: '10', name: '10-day month', how: 'Play on 10 days in one month', tier: 'bronze' },
+  { id: 'month20', chip: '20', name: '20-day month', how: 'Play on 20 days in one month', tier: 'gold' },
+  ...GAMES.map(([n, tier]) => ({ id: 'games' + n, chip: String(n), name: n + ' games', how: 'Play ' + n + ' games', tier, games: n })),
+  { id: 'double', chip: '✌️', name: 'Double day', how: 'Two games in one day', tier: 'bronze', secret: true },
+  { id: 'back', chip: '🦘', name: 'Bounce back', how: 'Came back after a week away', tier: 'bronze', secret: true },
+  { id: 'weekend', chip: '🎈', name: 'Weekend player', how: 'Played on Saturday and on Sunday', tier: 'bronze', secret: true },
+  { id: 'shield', chip: '🛡️', name: 'Saved by a shield', how: 'A shield kept your run going', tier: 'silver', secret: true },
+  { id: 'tournament', chip: '🏟️', name: 'Tournament player', how: 'Played in a tournament', tier: 'silver', secret: true },
 ];
+// The picture of a medal: a ring in its colour, its monster inside, and the disc. hidden: a surprise not yet won.
+// Nothing in it is referred to by name, so the same medal can be on the page twice (the Report and the hunt).
+const RING = { bronze: ['#F3B37C', '#C17A3A', '#7A4313'], silver: ['#EEF3F6', '#A9B8C2', '#566772'], gold: ['#FFE680', '#F2B92E', '#9A6400'], diamond: ['#C9F6FF', '#5CC8EE', '#17698C'], none: ['#D5DCE0', '#98A5AD', '#5B6870'] };
+const FONT = 'font-family="ui-rounded, \'Arial Rounded MT Bold\', \'Fredoka\', system-ui, sans-serif" font-weight="800" text-anchor="middle"';
+const eye = (x, y, r) => '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#fff"/><circle cx="' + (x + 1) + '" cy="' + (y + 1) + '" r="' + r / 2 + '" fill="#1B2430"/><circle cx="' + (x - 1) + '" cy="' + (y - 2) + '" r="' + r / 5 + '" fill="#fff"/>';
+const HEAD = {
+  ears: (c) => '<path d="M42 44 L36 26 L50 38Z M78 44 L84 26 L70 38Z" fill="' + c + '"/>',
+  feelers: (c) => '<path d="M46 42 L40 32 M74 42 L80 32" stroke="' + c + '" stroke-width="4" stroke-linecap="round"/><circle cx="40" cy="31" r="6" fill="' + c + '"/><circle cx="80" cy="31" r="6" fill="' + c + '"/>',
+  horns: (c) => '<path d="M46 42 C40 34 40 26 46 20 C46 30 50 34 54 38Z M74 42 C80 34 80 26 74 20 C74 30 70 34 66 38Z" fill="' + c + '"/>',
+  spikes: (c) => '<path d="M46 43 L49 27 L55 40Z M54 40 L60 22 L66 40Z M65 40 L71 27 L74 43Z" fill="' + c + '"/>',
+  tuft: (c) => '<path d="M58 40 C52 32 54 24 62 19 C60 26 64 29 67 24 C71 31 68 38 62 40Z" fill="' + c + '"/>',
+  crown: () => '<path d="M42 40 L40 21 L50 30 L60 17 L70 30 L80 21 L78 40Z" fill="#fff" stroke="#F2B92E" stroke-width="2" stroke-linejoin="round"/><circle cx="60" cy="29" r="3" fill="#E5484D"/>',
+};
+const MOUTH = ['<path d="M48 80 Q60 92 72 80" fill="none" stroke="#1B2430" stroke-width="3.5" stroke-linecap="round"/><path d="M55 84 l4 6 l4 -6Z" fill="#fff"/>',
+  '<path d="M47 79 Q60 98 73 79Z" fill="#1B2430"/><path d="M54 88 Q60 84 66 88 Q60 94 54 88Z" fill="#FF7A8A"/>',
+  '<path d="M48 80 Q60 92 72 80" fill="none" stroke="#1B2430" stroke-width="3.5" stroke-linecap="round"/><path d="M51 83 l3 5 l3 -5Z M63 83 l3 5 l3 -5Z" fill="#fff"/>'];
+export function medalArt(m, hidden) {
+  const t = RING[hidden ? 'none' : m.tier], [c, eyes, head, mouth] = hidden ? ['#B8C2C8', 0, '', 0] : LOOK[m.id], chip = m.chip, small = /^\d+$/.test(chip) ? (chip.length > 2 ? 13 : 17) : 16;
+  const face = eyes === 1 ? eye(60, 58, 12) : eyes === 2 ? eye(49, 58, 9) + eye(71, 58, 9) : eyes === 3 ? eye(45, 60, 7) + eye(60, 52, 8) + eye(75, 60, 7) : '<text x="60" y="76" font-size="34" fill="#fff" ' + FONT + '>?</text>';
+  return '<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="48" fill="#0A4A54"/><circle cx="60" cy="52" r="30" fill="#12707A"/>' + (head ? HEAD[head](c) : '') +
+    '<path d="M32 104 C28 68 38 38 60 38 C82 38 92 68 88 104Z" fill="' + c + '"/>' + face + (eyes ? MOUTH[mouth] : '') +
+    '<circle cx="60" cy="60" r="51" fill="none" stroke="' + t[1] + '" stroke-width="10"/><circle cx="60" cy="60" r="55.2" fill="none" stroke="' + t[2] + '" stroke-width="1.6"/><circle cx="60" cy="60" r="51" fill="none" stroke="' + t[0] + '" stroke-width="3" stroke-dasharray="3 7" stroke-linecap="round"/>' +
+    (hidden ? '' : '<circle cx="94" cy="94" r="19" fill="#fff"/><circle cx="94" cy="94" r="16" fill="' + t[1] + '"/><text x="94" y="' + (small === 13 ? 99 : 100) + '" font-size="' + small + '" fill="' + (m.tier === 'bronze' ? '#fff' : t[2]) + '" ' + FONT + '>' + chip + '</text>') + '</svg>';
+}
 
 // log: games on each day. today: its key. from: the day shields began (runs before it had none). also: { tournament: day }
 export function walk(log, today, from, also = {}) {
@@ -84,9 +113,9 @@ export function walk(log, today, from, also = {}) {
 
 /* ----- how it looks ----- */
 const badge = (m, fresh) => (m.got
-  ? '<div class="sk-m ' + m.tier + (fresh ? ' new' : '') + '"><span class="sk-b" aria-hidden="true">' + m.icon + '</span><b>' + m.name + '</b><small>' + (fresh ? 'New! ' : '') + nice(m.got) + '</small></div>'
-  : m.secret ? '<div class="sk-m locked"><span class="sk-b" aria-hidden="true">?</span><b>Surprise</b><small>Keep playing to find it</small></div>'
-    : '<div class="sk-m locked"><span class="sk-b" aria-hidden="true">' + m.icon + '</span><b>' + m.name + '</b><small>' + (m.id === 'record' ? 'Beat your longest run' : m.of ? m.at + ' of ' + m.of : m.how) + '</small></div>');
+  ? '<div class="sk-m' + (fresh ? ' new' : '') + '"><span class="sk-b">' + medalArt(m) + '</span><b>' + m.name + '</b><small>' + (fresh ? 'New! ' : '') + nice(m.got) + '</small></div>'
+  : m.secret ? '<div class="sk-m locked"><span class="sk-b">' + medalArt(m, true) + '</span><b>Surprise</b><small>Keep playing to find it</small></div>'
+    : '<div class="sk-m locked"><span class="sk-b">' + medalArt(m) + '</span><b>' + m.name + '</b><small>' + (m.id === 'record' ? 'Beat your longest run' : m.of ? m.at + ' of ' + m.of : m.how) + '</small></div>');
 // This week, Monday to Sunday: played, saved by a shield, today, or still to come
 function week(s, log, today) {
   const mon = plus(today, -weekday(today));
