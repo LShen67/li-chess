@@ -6,10 +6,11 @@ import { strength, KEEP } from './pace.js';
 import { mergeRun } from './limit.js';
 import { mergeHistory } from './history.js';
 import { mergeStreak } from './streak.js';
+import { mergeVideos } from './videos.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
-export const APP = 12;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it; 7: tournament games; 8: when mistakes happen, in each game's record; 9: one game a day; 10: its medals only from the day they were first seen; 11: medals for being brave, kept with the days; 12: today's game before the hunt
+export const APP = 13;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it; 7: tournament games; 8: when mistakes happen, in each game's record; 9: one game a day; 10: its medals only from the day they were first seen; 11: medals for being brave, kept with the days; 12: today's game before the hunt; 13: lessons to watch
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */
@@ -29,7 +30,7 @@ function oneMonster(x, y) {
   return { ...first(split(x), split(y)), stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15), ...(t[0] ? { seen: t[0], lvl: t[1], due: t[2] } : {}) };
 }
 const replies = (a) => (a.mistakes || []).filter((m) => m.r).length;
-const KNOWN = ['user', 'solved', 'analysis', 'monsters', 'trophies', 'guard', 'run', 'focus', 'gold', 'streak'];
+const KNOWN = ['user', 'solved', 'analysis', 'monsters', 'trophies', 'guard', 'run', 'focus', 'gold', 'streak', 'videos'];
 const rest = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !KNOWN.includes(k)));   // from a newer version: kept, though not understood
 export const unknown = rest;
 export const mergeProgress = (a, b) => ({
@@ -41,6 +42,7 @@ export const mergeProgress = (a, b) => ({
   trophies: union(a.trophies, b.trophies, first),
   guard: later(a.guard, b.guard) || null,
   run: mergeRun(a.run, b.run),
+  videos: mergeVideos(a.videos, b.videos),   // lessons to watch
   streak: mergeStreak(a.streak, b.streak),   // one game a day: the days played, when shields began, the medals already shown
   gold: union(a.gold, b.gold, (x, y) => ({ theme: x.theme <= y.theme ? x.theme : y.theme, n: Math.max(x.n || 1, y.n || 1), got: union(x.got, y.got, (p, q) => ({ at: Math.min(p.at, q.at), first: p.at === q.at ? p.first || q.first : p.at < q.at ? p.first : q.first })) })),   // by week: which golden monsters were caught, and whether first time
   focus: !a.focus || !b.focus ? a.focus || b.focus || null : (a.focus.v || 0) !== (b.focus.v || 0) ? ((a.focus.v || 0) > (b.focus.v || 0) ? a.focus : b.focus) : a.focus.week !== b.focus.week ? (a.focus.week > b.focus.week ? a.focus : b.focus) : a.focus.at !== b.focus.at ? (a.focus.at < b.focus.at ? a.focus : b.focus) : first(a.focus, b.focus),   // this week's; the first device to choose decides

@@ -9,6 +9,7 @@ import { dangerOf, dangerId, plyOf, trickOf } from './danger.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
 import { versusCard } from './versus.js';
 import { momentsOf, momentsCard } from './moments.js';
+import { videoOf, titleOf, listOf, videoCard, videoPage } from './videos.js';
 import { dayKey, daysOf, walk, streakStrip, streakPage, wakeNote, eventsOf, together, RULES } from './streak.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus, gameFirst, asleep } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
@@ -41,11 +42,11 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'woke', 'extra', 'checked', 'topped', 'history', 'old', 'moments', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'videos', 'woke', 'extra', 'checked', 'topped', 'history', 'old', 'moments', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
-const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'history']);   // what sync shares: not the tab, the sound or the engine
+const SHARED = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'videos', 'history']);   // what sync shares: not the tab, the sound or the engine
 let sync = null, quiet = false;   // quiet: this change came from sync itself
 const changed = (k) => { if (sync && !quiet && SHARED.has(k)) sync.soon(); };
 const keyFor = (k, id = WHO) => (PERSONAL.has(k) && id ? k + '@' + id : k);
@@ -313,8 +314,8 @@ function renderReport(games) {
   h += ratingCharts(games) + '</div>';
   const open = !!el.querySelector('.more[open]');
   setTimeout(drawLong, 0);
-  setTimeout(drawStreak, 0);
-  el.innerHTML = '<div id="streak"></div><div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><div id="moments"></div><div id="versus"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
+  setTimeout(drawStreak, 0); setTimeout(drawVideos, 0);
+  el.innerHTML = '<div id="streak"></div><div id="videos"></div><div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><div id="moments"></div><div id="versus"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
   reviewsChanged();
 }
 const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
@@ -400,6 +401,27 @@ async function drawMoments(known) {
   for (const [id, x] of Object.entries(now)) { const h = HISTORY[id]; if (h && x.s && (!h.s || (h.s.by || 0) < x.s.by)) add[id] = { ...h, s: x.s }; }   // never counts of equal strength for its own: two devices would keep undoing each other
   if (Object.keys(add).length) { Object.assign(HISTORY, add); await idb.update('history', (h) => ({ ...(h || {}), ...add })); drawLong(); }
 }
+// Lessons to watch (videos.js): YouTube videos picked for the player, shown here and in the hunt
+let vdSay = '';
+function drawVideos() {
+  const el = $('videos'), at = document.activeElement; if (!el || (at && at.id === 'vdUrl' && at.value)) return;   // not while a link is being typed
+  const html = videoCard(store.get('videos', {}), esc, vdSay);
+  if (el.is !== html) { el.innerHTML = html; el.is = html; }
+}
+function setVideo(id, change) {   // change(what is there) -> what should be; every change is stamped, so the latest wins on every device
+  const all = store.get('videos', {}), next = change(all[id]);
+  if (next) { store.set('videos', { ...all, [id]: { ...next, at: Date.now() } }); drawVideos(); if (hunt) hunt.draw(); }
+}
+async function addVideo(text) {
+  const v = videoOf(text), say2 = (t) => { vdSay = t; const s = $('vdSay'); if (s) s.textContent = t; };
+  if (!v) { say2('That isn\'t a YouTube link. Copy the link of the video and paste it here.'); return; }
+  say2('Looking it up…');
+  let info = { title: '', by: '' };
+  try { info = await titleOf(v.url); } catch (e) { if (!(e instanceof TypeError)) { say2('YouTube has no video at that link.'); return; } }   // offline: it is added without its title
+  vdSay = 'Added.'; if ($('vdUrl')) $('vdUrl').value = '';
+  setVideo(v.id, (old) => ({ ...(old && !old.gone ? old : { added: Date.now() }), url: v.url, title: info.title || (old && old.title) || '', by: info.by || (old && old.by) || '', gone: false }));
+}
+$('tab-report').addEventListener('submit', (e) => { if (e.target.id === 'vdForm') { e.preventDefault(); addVideo($('vdUrl').value); } });
 // One game a day (streak.js): the log of days is kept with the player's progress, so it outlasts the games on the device
 let FAMILY = [];   // the other players here: { name, s, log, together }
 function streakOf(id, history, games, others = []) {   // others: the logs of the rest of the family, for the medal they share
@@ -477,6 +499,9 @@ function openPuzzle(id, stay) {   // stay: picked from the list on the page, so 
 }
 $('tab-report').addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('.sk-more') && e.target.open) seenMedals(); }, true);   // the medals have been looked at
 $('tab-report').addEventListener('click', (e) => {
+  const vs = e.target.closest('[data-vseen]'), vd = e.target.closest('[data-vdel]');
+  if (vs) { vdSay = ''; setVideo(vs.getAttribute('data-vseen'), (v) => v && { ...v, seen: v.seen ? 0 : Date.now() }); return; }
+  if (vd) { vdSay = ''; setVideo(vd.getAttribute('data-vdel'), (v) => v && { ...v, gone: true }); return; }
   const fo = e.target.closest('[data-focus]'), hit = e.target.closest('.hit');
   if (e.target.closest('[data-targets],[data-gave]')) { pGave = !!e.target.closest('[data-gave]'); pFilter = 'all'; pNow = null; puzzlesOld = true; openTab('practise'); window.scrollTo(0, 0); return; }
   const by = e.target.closest('[data-by]'), sp = e.target.closest('[data-span]');
@@ -1049,6 +1074,7 @@ try {
     $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS,
     family: async () => (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id); return { name: p.name, games: g && g.games ? g.games.filter(counts) : [], analysis: store.get('analysis', {}, p.id) }; }))).filter((p) => p.games.some((g) => p.analysis[g.id])), trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, recent: recentOnly, search: () => analyseRecent(20), setup: () => { openTab('report'); openSettings(true); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
+    videos: { count: () => listOf(store.get('videos', {})).length, left: () => listOf(store.get('videos', {})).filter((v) => !v.seen).length, page: () => videoPage(store.get('videos', {}), esc), seen: (id) => setVideo(id, (v) => v && { ...v, seen: v.seen ? 0 : Date.now() }) },   // lessons to watch
     wake: {   // the day's game has come in: once a day on each device, the monsters wake up with a fanfare
       due: () => gameFirst(store.get('guard', null)) && playedToday() && store.get('woke', '') !== dayKey(Date.now()),
       note: () => { const x = myStreak(); return wakeNote(x.s, x.fresh, extraToday()); },
@@ -1386,13 +1412,13 @@ sync = initSync({
     savePeople();
     drawPeople();
   },
-  progress: (id) => ({ ...store.get('extra', {}, id), ...(id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null), gold: store.get('gold', {}), guard: store.get('guard', null), run: store.get('run', null), streak: store.get('streak', null) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id), gold: store.get('gold', {}, id), guard: store.get('guard', null, id), run: store.get('run', null, id), streak: store.get('streak', null, id) }) }),
+  progress: (id) => ({ ...store.get('extra', {}, id), ...(id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null), gold: store.get('gold', {}), guard: store.get('guard', null), run: store.get('run', null), streak: store.get('streak', null), videos: store.get('videos', {}) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id), gold: store.get('gold', {}, id), guard: store.get('guard', null, id), run: store.get('run', null, id), streak: store.get('streak', null, id), videos: store.get('videos', {}, id) }) }),
   setProgress(id, x, merge) {
     const all = merge(sync.api.progress(id), x);   // something may have been added here while the other device's was arriving
     quiet = true;
     if (Object.keys(unknown(all)).length) store.set('extra', unknown(all), id);   // saved by a newer version: passed on untouched
     if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); Object.assign(TROPHIES, all.trophies); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
-    for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak']) if (all[k]) store.set(k, all[k], id);
+    for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'videos']) if (all[k]) store.set(k, all[k], id);
     quiet = false;
     if (id === WHO) { redraw(); drawPeople(); drawLimit(); } else if (hunt) hunt.family();
   },

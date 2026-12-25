@@ -64,7 +64,7 @@ export function initHunt(api) {
 
   function draw() {
     clearTimeout(timer);
-    if (page === 'fight') drawFight(); else if (page === 'album') drawAlbum(); else if (page === 'shelf') drawShelf(); else if (page === 'trophy') drawTrophy(); else if (page === 'streak') drawStreak(); else if (page === 'wake') drawWake(); else drawCave();
+    if (page === 'fight') drawFight(); else if (page === 'album') drawAlbum(); else if (page === 'shelf') drawShelf(); else if (page === 'trophy') drawTrophy(); else if (page === 'streak') drawStreak(); else if (page === 'wake') drawWake(); else if (page === 'videos') drawVideos(); else drawCave();
   }
   function top() {
     const r = rank(), n = total(), who = api.name();
@@ -72,7 +72,9 @@ export function initHunt(api) {
       '<div class="h-rank"><div class="h-badge" aria-hidden="true">' + r.icon + '</div><div><b>' + r.name + '</b><span>' + (r.next ? (r.next[0] - n) + ' more to be a ' + r.next[1] : 'You are the best there is!') + '</span><div class="h-track"><i style="width:' + Math.round(r.share * 100) + '%"></i></div></div></div>';
   }
   const mid = (id, mood, text, button) => '<div class="h-mid">' + drawMonster(id, 'big', mood) + '<p>' + text + '</p>' + (button || '') + '</div>';
-  const albumButton = () => (total() ? '<button class="h-btn sky" type="button" data-hunt="album">My monsters (' + total() + ')</button>' : '') + (trophies().length ? '<button class="h-btn sky" type="button" data-hunt="shelf">🏆 Trophies (' + trophies().length + ')</button>' : '');
+  const lessons = () => (api.videos.count() ? '<button class="h-btn sky" type="button" data-hunt="videos">📺 Lessons' + (api.videos.left() ? ' (' + api.videos.left() + ' new)' : '') + '</button>' : '');
+  function drawVideos() { out.innerHTML = top() + '<h2 class="h-title">Lessons to watch</h2><div class="hv-list">' + api.videos.page() + '</div><div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Back to the caves</button></div>'; }
+  const albumButton = () => lessons() + (total() ? '<button class="h-btn sky" type="button" data-hunt="album">My monsters (' + total() + ')</button>' : '') + (trophies().length ? '<button class="h-btn sky" type="button" data-hunt="shelf">🏆 Trophies (' + trophies().length + ')</button>' : '');
   // The caves are closed: enough hunting for one go, until a grown-up types the password
   let asking = false, wrong = '';
   const keyForm = () => '<form class="h-key" id="huntForm"><label for="huntKey">Grown-up\'s password</label><input id="huntKey" type="password" autocomplete="off" maxlength="40"><button class="h-btn" type="submit">Open the caves</button><span class="h-no" aria-live="polite">' + esc(wrong) + '</span></form>';
@@ -341,6 +343,8 @@ export function initHunt(api) {
     if (who) { whose = who.getAttribute('data-whose'); skip = 0; draw(); return; }
     if (gold) { const id = gold.getAttribute('data-golden'), g = goldenOnes(), x = g && g.list.find((y) => y.id === id); begin(id, !!x && !x.got); return; }
     if (won) { showTrophy(won.getAttribute('data-trophy')); return; }
+    const vid = e.target.closest('[data-video]');
+    if (vid) { api.videos.seen(vid.getAttribute('data-video')); return; }
     if (sq) { if (page === 'fight') tap(sq.getAttribute('data-sq')); return; }
     if (pick) { begin(pick.getAttribute('data-pick')); return; }
     if (!b) return;
