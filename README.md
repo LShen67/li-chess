@@ -64,3 +64,5 @@ Solved puzzles are put away on every device (`toDo` in `app.js`), so Practise op
 
 
 When mistakes happen (`moments.js`): each game's record carries, for a few situations (only one good move, an unbalanced position, the move after the opponent's mistake, the moves after one's own, under two minutes on the clock), how many of the player's moves came in it and how many were mistakes. The card on the Report adds them up over the latest 30, 50 or 100 games, or all of them. The situations came out of a study of a year of games; a game without a review on the device keeps the counts it was given.
+
+One game a day (`streak.js`): a log of the days with a game, kept with the player's progress, gives the run of days in a row, the best run, the medals and the records. A shield, won with every five days in a row (two at most, and only from the day the player first saw this), covers a missed day by itself. The card is at the top of the Report and, as a strip, above the caves of the hunt; with a hunt limit on, the day's game is worth one extra monster. The medals are not the trophies of the hunt, which are the player's own brilliant and great moves.

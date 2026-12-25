@@ -19,7 +19,7 @@ export function initHunt(api) {
   // Whose games the monsters come from: his own, or somebody else's in the family (catching them helps with their mistakes too)
   let family = [], whose = '', arrived = 0;
   const mine = () => ({ name: '', games: api.games(), analysis: api.analysis() }), source = () => family.find((p) => p.name === whose) || mine();
-  const meet = () => api.family().then((f) => { family = f; if (whose && !f.some((p) => p.name === whose)) whose = ''; if (page === 'cave' && document.body.classList.contains('hunting')) draw(); }).catch(() => {});
+  const meet = () => api.streak.family().then(() => api.family()).then((f) => { family = f; if (whose && !f.some((p) => p.name === whose)) whose = ''; if (page === 'cave' && document.body.classList.contains('hunting')) draw(); }).catch(() => {});
   // Every mistake worth hunting: a clearly better move was there, and the game wasn't already lost. One that gave the other
   // player a chance hides a trickster (gave, see danger.js): find its trick first, then go back and stop it.
   function all(from = source()) {
@@ -64,7 +64,7 @@ export function initHunt(api) {
 
   function draw() {
     clearTimeout(timer);
-    if (page === 'fight') drawFight(); else if (page === 'album') drawAlbum(); else if (page === 'shelf') drawShelf(); else if (page === 'trophy') drawTrophy(); else drawCave();
+    if (page === 'fight') drawFight(); else if (page === 'album') drawAlbum(); else if (page === 'shelf') drawShelf(); else if (page === 'trophy') drawTrophy(); else if (page === 'streak') drawStreak(); else drawCave();
   }
   function top() {
     const r = rank(), n = total(), who = api.name();
@@ -77,7 +77,7 @@ export function initHunt(api) {
   let asking = false, wrong = '';
   function drawClosed() {
     const typed = $('huntKey') ? $('huntKey').value : '';
-    out.innerHTML = top() + '<div class="h-mid">' + drawMonster('hello', 'big', 'happy') + '<p>Brilliant hunting! The monsters have gone to bed, and the caves are closed.</p>' + (asking
+    out.innerHTML = top() + api.streak.strip() + '<div class="h-mid">' + drawMonster('hello', 'big', 'happy') + '<p>Brilliant hunting! The monsters have gone to bed, and the caves are closed.</p>' + (asking
       ? '<form class="h-key" id="huntForm"><label for="huntKey">Grown-up\'s password</label><input id="huntKey" type="password" autocomplete="off" maxlength="40"><button class="h-btn" type="submit">Open the caves</button><span class="h-no" aria-live="polite">' + esc(wrong) + '</span></form>'
       : '<button class="h-btn sun" type="button" data-hunt="ask">Ask a grown-up</button>') + '</div><div class="h-row">' + albumButton() + '</div>';
     const form = $('huntForm');
@@ -102,17 +102,22 @@ export function initHunt(api) {
     return '<h2 class="h-title">✨ This week\'s golden caves</h2><p class="h-gold"><b>Target ' + t.no + ': ' + t.name + '.</b> ' + (g.left ? 'Look first, then move. Get it right first time with no clues, and win ' + (earns ? 'an extra monster!' : 'a gold star!') : 'All caught! New golden caves open on Monday.') + '</p><div class="h-caves golden">' +
       g.list.map((x) => '<button type="button" class="h-cave' + (x.got ? ' got' : '') + '" data-golden="' + esc(x.id) + '"><span class="h-hole">' + drawMonster(x.id, x.size, x.got ? 'happy' : '') + '</span><span class="h-sign">' + nameOf(x.id) + '<small>' + (x.got ? (x.got.first ? '⭐ First time!' : '✓ Caught') : moves(need(x))) + '</small></span></button>').join('') + '</div>';
   }
+  /* ----- one game a day: the run of days, the shields and the medals (streak.js, through the app) ----- */
+  function drawStreak() {
+    out.innerHTML = top() + '<h2 class="h-title">One game a day</h2><div class="h-streak">' + api.streak.page() + '</div><div class="h-row"><button class="h-btn" type="button" data-hunt="cave">Back to the caves</button></div>';
+    api.streak.seen();
+  }
   function drawCave() {
     if (api.limit.closed()) { drawClosed(); return; }
     asking = false; wrong = '';
     const g = api.busy() ? null : goldenOnes();
     if (g && g.left && !plain) {
-      out.innerHTML = top() + who() + goldCave(g) + '<div class="h-row"><button class="h-btn sky" type="button" data-hunt="plain">Ordinary caves</button>' + albumButton() + '</div>' + (api.limit.left() != null ? '<p class="h-count">Golden monsters don\'t use up your hunt.<br>🌙 ' + api.limit.left() + ' more before bedtime</p>' : '');
+      out.innerHTML = top() + api.streak.strip() + who() + goldCave(g) + '<div class="h-row"><button class="h-btn sky" type="button" data-hunt="plain">Ordinary caves</button>' + albumButton() + '</div>' + (api.limit.left() != null ? '<p class="h-count">Golden monsters don\'t use up your hunt.<br>🌙 ' + api.limit.left() + ' more before bedtime</p>' : '');
       return;
     }
     const { free, show: fresh } = three(), out2 = escaped(), one = out2.length ? out2[Math.floor(skip / 3) % out2.length] : null, show = !one ? fresh : fresh.length ? [one, ...fresh.slice(0, 2)] : out2.slice(0, 3), checked = api.games().filter((g) => api.analysis()[g.id]).length, unchecked = api.games().filter((g) => !api.analysis()[g.id] && g.moves.length >= 10).length;
     const more = (text) => '<button class="h-btn' + (text ? '' : ' sun') + '" type="button" data-hunt="search">' + (text || 'Find more') + '</button>';
-    let h = top() + who() + (g ? '<button class="h-goldbar" type="button" data-hunt="' + (g.left ? 'golden' : 'shelf') + '">✨ ' + (g.left ? g.left + ' golden cave' + (g.left === 1 ? '' : 's') + ' waiting' : 'All the golden monsters caught this week!') + '</button>' : '') + (arrived ? '<p class="h-fresh">✨ ' + arrived + ' new monster' + (arrived === 1 ? '' : 's') + ' moved in from your latest games!</p>' : '');
+    let h = top() + api.streak.strip() + who() + (g ? '<button class="h-goldbar" type="button" data-hunt="' + (g.left ? 'golden' : 'shelf') + '">✨ ' + (g.left ? g.left + ' golden cave' + (g.left === 1 ? '' : 's') + ' waiting' : 'All the golden monsters caught this week!') + '</button>' : '') + (arrived ? '<p class="h-fresh">✨ ' + arrived + ' new monster' + (arrived === 1 ? '' : 's') + ' moved in from your latest games!</p>' : '');
     if (api.busy()) h += '<div class="h-mid"><span class="h-look" aria-hidden="true">🔦</span><p id="huntStatus">Looking for monsters…</p></div>';
     else if (!whose && !api.games().length && !show.length) h += mid('hello', '', 'Monsters hide in your own chess games! Ask a grown-up to load your games.', '<button class="h-btn" type="button" data-hunt="setup">Load my games</button>');
     else if (!whose && !checked && !show.length) h += mid('hello', 'cheeky', 'Shhh! Monsters are hiding in your games. Let\'s find them!', more('Start looking!'));
@@ -311,10 +316,11 @@ export function initHunt(api) {
   }
 
   out.onclick = (e) => {
-    const sq = e.target.closest('[data-sq]'), pick = e.target.closest('[data-pick]'), won = e.target.closest('[data-trophy]'), gold = e.target.closest('[data-golden]'), who = e.target.closest('[data-whose]'), b = e.target.closest('[data-hunt]');
+    const sq = e.target.closest('[data-sq]'), pick = e.target.closest('[data-pick]'), won = e.target.closest('[data-trophy]'), st = e.target.closest('[data-streak]'), gold = e.target.closest('[data-golden]'), who = e.target.closest('[data-whose]'), b = e.target.closest('[data-hunt]');
     if (who) { whose = who.getAttribute('data-whose'); skip = 0; draw(); return; }
     if (gold) { const id = gold.getAttribute('data-golden'), g = goldenOnes(), x = g && g.list.find((y) => y.id === id); begin(id, !!x && !x.got); return; }
     if (won) { showTrophy(won.getAttribute('data-trophy')); return; }
+    if (st) { st.disabled = true; st.textContent = 'Looking…'; api.streak.check(); return; }
     if (sq) { if (page === 'fight') tap(sq.getAttribute('data-sq')); return; }
     if (pick) { begin(pick.getAttribute('data-pick')); return; }
     if (!b) return;
