@@ -22,13 +22,14 @@ export function daysOf(kept, history, games) {
   for (const [k, v] of Object.entries(n)) out[k] = Math.max(out[k] || 0, v);
   return out;
 }
-// Two devices: the fuller day, the earlier start, every medal already shown
+// Two devices: the fuller day, the earlier start, every medal already shown, and the medals won in single games (extra)
 export function mergeStreak(a, b) {
   if (!a || !b) return a || b || null;
   const d = { ...a.days }; for (const [k, v] of Object.entries(b.days || {})) d[k] = Math.max(d[k] || 0, v);
   const days = Object.fromEntries(Object.entries(d).sort()), v = (x) => x.v || 1;
-  if (v(a) !== v(b)) { const top = v(a) > v(b) ? a : b; return { v: v(top), days, from: top.from || null, seen: { ...(top.seen || {}) } }; }   // kept under older rules: only its days still count
-  return { v: v(a), days, from: !a.from || !b.from ? a.from || b.from || null : a.from < b.from ? a.from : b.from, seen: { ...(b.seen || {}), ...(a.seen || {}) } };
+  if (v(a) !== v(b)) { const top = v(a) > v(b) ? a : b; return { v: v(top), days, from: top.from || null, seen: { ...(top.seen || {}) }, extra: { ...(top.extra || {}) } }; }   // kept under older rules: only its days still count
+  const extra = { ...(a.extra || {}) }; for (const [id, day] of Object.entries(b.extra || {})) if (!extra[id] || day < extra[id]) extra[id] = day;   // the earlier day
+  return { v: v(a), days, from: !a.from || !b.from ? a.from || b.from || null : a.from < b.from ? a.from : b.from, seen: { ...(b.seen || {}), ...(a.seen || {}) }, extra: Object.fromEntries(Object.entries(extra).sort()) };
 }
 
 const RUNS = [[1, 'bronze'], [2, 'bronze'], [3, 'bronze'], [7, 'silver'], [14, 'gold'], [30, 'gold'], [50, 'diamond'], [100, 'diamond']], GAMES = [[5, 'bronze'], [10, 'bronze'], [25, 'silver'], [50, 'silver'], [100, 'gold'], [200, 'gold'], [500, 'diamond']];
@@ -37,7 +38,8 @@ const RUNS = [[1, 'bronze'], [2, 'bronze'], [3, 'bronze'], [7, 'silver'], [14, '
 const LOOK = { run1: ['#FFD9A0', 2, 'tuft', 1], run2: ['#9FE3FF', 1, 'feelers', 2], games5: ['#C3F0A8', 2, 'ears', 0], games10: ['#FFB3C7', 3, 'feelers', 1], run3: ['#FF9A73', 1, 'ears', 0], run7: ['#63D8C4', 2, 'feelers', 0], run14: ['#B79CFF', 3, 'horns', 0], run30: ['#FF8AB8', 2, 'spikes', 1], run50: ['#8BD45A', 1, 'horns', 2], run100: ['#FFD24A', 2, 'crown', 0],
   record: ['#FF6B6B', 2, 'tuft', 1], week: ['#6FB7FF', 2, 'ears', 2], month10: ['#9BE8A8', 1, 'feelers', 1], month20: ['#D7A6FF', 3, 'spikes', 0],
   games25: ['#57C7E3', 2, 'tuft', 0], games50: ['#FFC08A', 2, 'horns', 1], games100: ['#A8E063', 3, 'ears', 2], games200: ['#FF9FD6', 1, 'spikes', 0], games500: ['#FFE27A', 3, 'crown', 1],
-  double: ['#FFB86B', 2, 'feelers', 1], back: ['#B5E48C', 2, 'tuft', 2], weekend: ['#FF8FA3', 1, 'tuft', 0], shield: ['#8EC5FF', 2, 'horns', 0], tournament: ['#E0B3FF', 2, 'ears', 1] };
+  double: ['#FFB86B', 2, 'feelers', 1], back: ['#B5E48C', 2, 'tuft', 2], weekend: ['#FF8FA3', 1, 'tuft', 0], shield: ['#8EC5FF', 2, 'horns', 0], tournament: ['#E0B3FF', 2, 'ears', 1],
+  again: ['#FFA36B', 2, 'horns', 1], brave: ['#F7C948', 2, 'spikes', 0], long: ['#9AD0A0', 1, 'tuft', 2], team: ['#A7B8FF', 2, 'feelers', 0] };
 const MEDALS = [
   ...RUNS.map(([n, tier]) => ({ id: 'run' + n, chip: String(n), name: n === 1 ? 'First day' : n + ' in a row', how: n === 1 ? 'Play a game today' : 'Play on ' + n + ' days in a row', tier, run: n })),
   { id: 'record', chip: '🚀', name: 'Record breaker', how: 'Beat your longest run', tier: 'gold' },
@@ -50,6 +52,11 @@ const MEDALS = [
   { id: 'weekend', chip: '🎈', name: 'Weekend player', how: 'Played on Saturday and on Sunday', tier: 'bronze', secret: true },
   { id: 'shield', chip: '🛡️', name: 'Saved by a shield', how: 'A shield kept your run going', tier: 'silver', secret: true },
   { id: 'tournament', chip: '🏟️', name: 'Tournament player', how: 'Played in a tournament', tier: 'silver', secret: true },
+  // for being brave: none of these asks for a win
+  { id: 'again', chip: '💪', name: 'Back on the board', how: 'Played again after a tough game', tier: 'silver', secret: true },
+  { id: 'brave', chip: '🦁', name: 'Brave game', how: 'Took on a stronger player', tier: 'silver', secret: true },
+  { id: 'long', chip: '⏳', name: 'Fought to the end', how: 'Played a game of 40 moves or more', tier: 'bronze', secret: true },
+  { id: 'team', chip: '🤝', name: 'Team day', how: 'Played on the same day as your family', tier: 'bronze', secret: true },
 ];
 // The picture of a medal: a ring in its colour, its monster inside, and the disc. hidden: a surprise not yet won.
 // Nothing in it is referred to by name, so the same medal can be on the page twice (the Report and the hunt).
@@ -76,8 +83,31 @@ export function medalArt(m, hidden) {
     (hidden ? '' : '<circle cx="94" cy="94" r="19" fill="#fff"/><circle cx="94" cy="94" r="16" fill="' + t[1] + '"/><text x="94" y="' + (small === 13 ? 99 : 100) + '" font-size="' + small + '" fill="' + (m.tier === 'bronze' ? '#fff' : t[2]) + '" ' + FONT + '>' + chip + '</text>') + '</svg>';
 }
 
+export const EVENTS = ['tournament', 'again', 'brave', 'long', 'team'];
+export const HIGHER = 50, LONG = 80;   // "a stronger player" is rated this much higher; "a long game" has this many half-moves
+// The first day of each medal that one game can win. games: { date, result, myRating, oppRating, moves, src }, from: the start
+export function eventsOf(games, from) {
+  const list = (games || []).filter((g) => g.date && dayKey(g.date) >= from).sort((a, b) => a.date - b.date), out = {}, first = (id, t) => { const d = dayKey(t); if (!out[id] || d < out[id]) out[id] = d; };
+  list.forEach((g, i) => {
+    if (g.src === 'Tournament') first('tournament', g.date);
+    if (g.myRating && g.oppRating && g.oppRating - g.myRating >= HIGHER) first('brave', g.date);
+    if (g.moves && g.moves.length >= LONG) first('long', g.date);
+    const next = list[i + 1];
+    if (g.result === 'loss' && next && dayKey(next.date) <= plus(dayKey(g.date), 1)) first('again', next.date);   // the same day or the next
+  });
+  return out;
+}
+// Two players: the days in a row on which both played (today can still come), the best such run, and who has played today
+export function together(a, b, today) {
+  const both = (d) => !!(a[d] && b[d]), keys = Object.keys(a || {}).filter((d) => d <= today && both(d)).sort();
+  let run = 0, best = 0, cur = 0, prev = null;
+  for (let d = both(today) ? today : plus(today, -1); both(d); d = plus(d, -1)) run++;
+  for (const d of keys) { cur = prev && plus(prev, 1) === d ? cur + 1 : 1; if (cur > best) best = cur; prev = d; }
+  return { run, best, both: both(today), mine: !!a[today], theirs: !!b[today], first: (from) => keys.find((d) => d >= from) || null };
+}
 // log: games on each day. today: its key. from: the day the player first saw this: shields and medals count from then,
-// so nothing is handed out for games long past; the records look at every day. also: { tournament: day }
+// so nothing is handed out for games long past; the records look at every day. also: the day of each medal that comes
+// from a single game or from the family: { tournament, again, brave, long, team }
 export function walk(log, today, from, also = {}) {
   const keys = Object.keys(log || {}).filter((k) => log[k] > 0 && k <= today).sort(), won = {}, saved = [], month = {};
   const s = { mrun: 0, mgames: 0, run: 0, best: 0, bestEnd: null, base: 0, shields: 0, toShield: EVERY, saved, today: !!(log && log[today]), played: keys.length, games: 0, won, month, most: 0, mostDay: null, first: keys[0] || null };
@@ -109,7 +139,7 @@ export function walk(log, today, from, also = {}) {
     if (s.run > s.best) { s.best = s.run; s.bestEnd = k; }
     if (!from || k < from) s.base = s.best;
   }
-  if (also.tournament && from && also.tournament >= from) win('tournament', also.tournament);
+  for (const id of EVENTS) if (also[id] && from && also[id] >= from) win(id, also[id]);
   s.toShield = EVERY - (s.run % EVERY);
   s.medals = MEDALS.map((m) => ({ ...m, got: won[m.id] || null, at: m.run ? Math.min(s.mrun, m.run) : m.games ? Math.min(s.mgames, m.games) : null, of: m.run || m.games || null }));
   s.next = s.medals.find((m) => m.run && !m.got) || null;
@@ -122,7 +152,7 @@ export function walk(log, today, from, also = {}) {
 
 /* ----- how it looks ----- */
 const badge = (m, fresh) => (m.got
-  ? '<div class="sk-m' + (fresh ? ' new' : '') + '"><span class="sk-b">' + medalArt(m) + '</span><b>' + m.name + '</b><small>' + (fresh ? 'New! ' : '') + nice(m.got) + '</small></div>'
+  ? '<div class="sk-m' + (fresh ? ' new' : '') + '"><span class="sk-b">' + medalArt(m) + '</span><b>' + m.name + '</b>' + (m.secret ? '<small>' + m.how + '</small>' : '') + '<small>' + (fresh ? 'New! ' : '') + nice(m.got) + '</small></div>'
   : m.secret ? '<div class="sk-m locked"><span class="sk-b">' + medalArt(m, true) + '</span><b>Surprise</b><small>Keep playing to find it</small></div>'
     : '<div class="sk-m locked"><span class="sk-b">' + medalArt(m) + '</span><b>' + m.name + '</b><small>' + (m.id === 'record' ? 'Beat your longest run' : m.of ? m.at + ' of ' + m.of : m.how) + '</small></div>');
 // This week, Monday to Sunday: played, saved by a shield, today, or still to come
@@ -136,9 +166,9 @@ const say = (s) => (s.today ? (s.run > 1 ? 'Today\'s game is done. That\'s ' + d
 const shields = (s) => '<span class="sk-sh" title="Shields">' + Array.from({ length: HOLD }, (_, i) => '<i class="' + (i < s.shields ? 'on' : '') + '">🛡️</i>').join('') + '</span>';
 const shieldSay = (s) => (s.shields >= HOLD ? 'You have both shields. A shield saves your run if you miss a day.' : (s.shields ? 'You have ' + s.shields + ' shield. ' : 'A shield saves your run if you miss a day. ') + (s.run ? 'Next shield in ' + days(s.toShield) + '.' : 'Win one with ' + EVERY + ' days in a row.'));
 // The small strip for the hunt: the run, today, and any new medal
-export function streakStrip(s, log, today, fresh, extra) {
+export function streakStrip(s, log, today, fresh, extra, nudge) {
   return '<button type="button" class="sk-strip' + (s.today ? ' done' : '') + '" data-hunt="streak"><span class="sk-fire" aria-hidden="true">' + (s.run ? '🔥' : '✨') + '</span><span class="sk-n"><b>' + s.run + '</b> ' + (s.run === 1 ? 'day' : 'days') + ' in a row</span>' + shields(s) +
-    '<span class="sk-say">' + (fresh.length ? '🏅 New medal: ' + fresh[0].name + '! Tap to see.' : say(s) + (extra ? ' You win an extra monster today!' : '')) + '</span>' + week(s, log, today) + '</button>';
+    '<span class="sk-say">' + (fresh.length ? '🏅 New medal: ' + fresh[0].name + '! Tap to see.' : say(s) + (extra ? ' You win an extra monster today!' : '') + (nudge ? ' ' + nudge : '')) + '</span>' + week(s, log, today) + '</button>';
 }
 // The whole page: the run, this week, shields, medals, records, the month, and the family
 // o: { fresh: medals not yet shown, family: [{ name, s }], open: whether the cabinet starts open, link: whether to offer Lichess }
@@ -146,7 +176,9 @@ export function streakPage(s, log, today, o, esc) {
   const got = s.medals.filter((m) => m.got).length, isNew = new Set(o.fresh.map((m) => m.id)), d = at(today), y = d.getFullYear(), mo = d.getMonth(), first = (new Date(y, mo, 1).getDay() + 6) % 7, len = new Date(y, mo + 1, 0).getDate();
   const cells = Array.from({ length: first }, () => '<span></span>').concat(Array.from({ length: len }, (_, i) => { const k = y + '-' + pad(mo + 1) + '-' + pad(i + 1); return '<span class="' + (log[k] ? 'on' : s.saved.includes(k) ? 'saved' : '') + (k === today ? ' now' : '') + '">' + (i + 1) + '</span>'; })).join('');
   const rec = [['Longest run', s.best ? days(s.best) + (s.bestEnd ? ' <small>to ' + nice(s.bestEnd) + '</small>' : '') : '–'], ['Most days in a month', s.topMonth ? s.topMonth.n + ' <small>' + MONTH[+s.topMonth.key.slice(5) - 1] + ' ' + s.topMonth.key.slice(0, 4) + '</small>' : '–'], ['Most games in a day', s.most ? s.most + ' <small>' + nice(s.mostDay) + '</small>' : '–'], ['Days played', String(s.played)], ['Games played', String(s.games)]];
-  const fam = (o.family || []).map((f) => '<div class="sk-fam"><b>' + esc(f.name) + '</b><span>' + (f.s.run ? '🔥 ' + days(f.s.run) + ' in a row' : 'No run yet') + '</span><span>' + (f.s.today ? '✓ played today' : 'not yet today') + '</span><span>best ' + f.s.best + '</span></div>').join('');
+  const fam = (o.family || []).map((f) => { const t = f.together, n = esc(f.name);
+    return '<div class="sk-fam"><b>' + n + '</b><span>' + (f.s.run ? '🔥 ' + days(f.s.run) + ' in a row' : 'No run yet') + '</span><span>' + (f.s.today ? '✓ played today' : 'not yet today') + '</span><span>best ' + f.s.best + '</span>' +
+      (t ? '<p class="sk-team">🤝 <b>Together: ' + days(t.run) + ' in a row</b>' + (t.best ? ' <span>(best ' + t.best + ')</span>' : '') + '. ' + (t.both ? 'You have both played today!' : t.theirs ? n + ' has played today. Your turn!' : t.mine ? 'You have played. Now it\'s ' + n + '\'s turn!' : 'It grows on every day you both play.') + '</p>' : '') + '</div>'; }).join('');
   return '<div class="sk-top' + (s.today ? ' done' : '') + '"><div class="sk-big"><span class="sk-fire" aria-hidden="true">' + (s.run ? '🔥' : '✨') + '</span><b>' + s.run + '</b><span>' + (s.run === 1 ? 'day' : 'days') + ' in a row</span></div>' +
     '<div class="sk-side"><p class="sk-say">' + say(s) + (o.extra ? ' You win an extra monster today!' : '') + '</p>' + week(s, log, today) + '<p class="sk-note">' + shields(s) + ' ' + shieldSay(s) + '</p>' +
     (s.next ? '<p class="sk-note">Next medal: <b>' + s.next.name + '</b>. ' + (s.next.run - s.mrun > 1 ? days(s.next.run - s.mrun) + ' to go.' : s.today ? 'Play tomorrow to win it!' : 'Play today to win it!') + ' Your longest run is ' + days(s.best) + '.</p>' : '') +

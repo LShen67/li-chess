@@ -9,7 +9,7 @@ import { dangerOf, dangerId, plyOf, trickOf } from './danger.js';
 import { recordOf, stronger, mergeHistory } from './history.js';
 import { versusCard } from './versus.js';
 import { momentsOf, momentsCard } from './moments.js';
-import { dayKey, daysOf, walk, streakStrip, streakPage, RULES } from './streak.js';
+import { dayKey, daysOf, walk, streakStrip, streakPage, eventsOf, together, RULES } from './streak.js';
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
 import { led, takesBack } from './tactics.js';
@@ -401,14 +401,17 @@ async function drawMoments(known) {
   if (Object.keys(add).length) { Object.assign(HISTORY, add); await idb.update('history', (h) => ({ ...(h || {}), ...add })); drawLong(); }
 }
 // One game a day (streak.js): the log of days is kept with the player's progress, so it outlasts the games on the device
-function streakOf(id, history, games) {
+let FAMILY = [];   // the other players here: { name, s, log, together }
+function streakOf(id, history, games, others = []) {   // others: the logs of the rest of the family, for the medal they share
   const today = dayKey(Date.now()), kept = store.get('streak', null, id), log = daysOf(kept && kept.days, history, games), now = !!kept && kept.v === RULES, from = (now && kept.from) || today;   // kept under older rules: a fresh start today
-  const t = games.filter((g) => g.src === 'Tournament').map((g) => g.date).sort((x, y) => x - y)[0];
-  return { today, kept, now, log, from, s: walk(log, today, from, { tournament: t ? dayKey(t) : null }) };
+  const extra = { ...((now && kept.extra) || {}) }, first = (k, d) => { if (d && (!extra[k] || d < extra[k])) extra[k] = d; };   // the medals from single games stay won when the game has left the device
+  for (const [k, d] of Object.entries(eventsOf(games, from))) first(k, d);
+  for (const o of others) first('team', together(log, o, today).first(from));
+  return { today, kept, now, log, from, extra, s: walk(log, today, from, extra) };
 }
 function myStreak() {   // and remember which medals have been shown
-  const x = streakOf(WHO, HISTORY, GAMES), got = x.s.medals.filter((m) => m.got), seen = x.now ? x.kept.seen || {} : {};
-  const next = { v: RULES, days: Object.fromEntries(Object.entries(x.log).sort()), from: x.from, seen };
+  const x = streakOf(WHO, HISTORY, GAMES, FAMILY.map((f) => f.log)), got = x.s.medals.filter((m) => m.got), seen = x.now ? x.kept.seen || {} : {};
+  const next = { v: RULES, days: Object.fromEntries(Object.entries(x.log).sort()), from: x.from, seen, extra: Object.fromEntries(Object.entries(x.extra).sort()) };
   if (GAMES.length && JSON.stringify(next) !== JSON.stringify(x.kept)) store.set('streak', next);
   return { ...x, fresh: got.filter((m) => !seen[m.id]) };
 }
@@ -419,10 +422,25 @@ function seenMedals() {
 const playedToday = () => { const k = dayKey(Date.now()); return GAMES.some((g) => dayKey(g.date) === k); };
 const guardNow = () => { const g = store.get('guard', null); return g && g.on && playedToday() ? { ...g, limit: g.limit + 1 } : g; };   // today's game earns one more monster
 const extraToday = () => { const g = store.get('guard', null); return !!(g && g.on && playedToday() && !closed(g, store.get('run', null))); };   // nothing to promise while the caves are closed
-let FAMILY = [];
 async function familyStreaks() {
-  FAMILY = (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id); return { name: p.name, s: streakOf(p.id, (await idb.get('history', p.id)) || {}, g && g.games ? g.games.filter(counts) : []).s }; }))).filter((f) => f.s.played);
+  const mine = streakOf(WHO, HISTORY, GAMES);
+  FAMILY = (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id), x = streakOf(p.id, (await idb.get('history', p.id)) || {}, g && g.games ? g.games.filter(counts) : []); return { name: p.name, s: x.s, log: x.log, together: together(mine.log, x.log, mine.today) }; }))).filter((f) => f.s.played);
 }
+// What the hunt says about today's games. Never a score or a rating: what was good, and what there is to catch
+function todayNote() {
+  const k = dayKey(Date.now()), list = GAMES.filter((g) => dayKey(g.date) === k).sort((x, y) => y.date - x.date);
+  if (!list.length || !hunt) return '';
+  const mine = new Set(list.map((g) => g.id)), { all, left } = hunt.of([...mine]), looked = list.every((g) => ANALYSIS[g.id]);
+  const cup = Object.entries(TROPHIES).filter(([, t]) => t.date === k).map(([id, t]) => ({ id, ...t })).sort((x, y) => (x.kind === y.kind ? 0 : x.kind === 'brilliant' ? -1 : 1))[0];
+  const recs = list.map((g) => HISTORY[g.id]).filter((r) => r && r.a != null), tricks = recs.reduce((n, r) => n + Object.values(r.f || {}).reduce((x, y) => x + y, 0), 0), acc = recs.length ? Math.max(...recs.map((r) => r.a)) : null;
+  const before = Object.entries(HISTORY).filter(([id, r]) => !mine.has(id) && r.a != null).map(([, r]) => r).sort((x, y) => y.d - x.d).slice(0, 20), usual = before.length >= 5 ? before.reduce((n, r) => n + r.a, 0) / before.length : null;
+  const tough = list[0].result === 'loss', some = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  const lines = [left ? (tough ? 'It left ' : 'Your game left ') + some(left, 'new monster') + ' to catch!' : all ? 'You caught all ' + some(all, 'monster') + ' from it!' : looked ? 'No monsters got in. Careful play!' : 'Its monsters are still to be found.',
+    cup ? '⭐ You played a ' + cup.kind + ' move: <b>' + esc(cup.san) + '</b>! <button type="button" class="h-mini" data-trophy="' + esc(cup.id) + '">Watch it</button>' : '',
+    tricks ? '🎯 You spotted ' + some(tricks, 'trick') + '.' : '', acc != null && usual != null && Math.round(acc) > Math.round(usual) ? '📈 Your accuracy was ' + Math.round(acc) + '%. Your usual is ' + Math.round(usual) + '%!' : ''].filter(Boolean);
+  return '<div class="h-today"><b>' + (tough ? 'Tough game today. Every game makes you stronger!' : 'Well played today!') + '</b>' + lines.map((l) => '<span>' + l + '</span>').join('') + '</div>';
+}
+const nudge = () => { const f = FAMILY.find((x) => x.together && x.together.theirs && !x.together.mine); return f ? esc(f.name) + ' has already played today!' : ''; };
 const streakHtml = (open) => { const x = myStreak(); return streakPage(x.s, x.log, x.today, { fresh: x.fresh, family: FAMILY, open, link: true, extra: extraToday(), short: SHORT / 2, from: x.from }, esc); };
 async function drawStreak() {
   if (!$('streak') || !GAMES.length) return;
@@ -1029,7 +1047,7 @@ try {
     $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS,
     family: async () => (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id); return { name: p.name, games: g && g.games ? g.games.filter(counts) : [], analysis: store.get('analysis', {}, p.id) }; }))).filter((p) => p.games.some((g) => p.analysis[g.id])), trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, recent: recentOnly, search: () => analyseRecent(20), setup: () => { openTab('report'); openSettings(true); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
-    streak: { strip: () => { if (!GAMES.length) return ''; const x = myStreak(); return streakStrip(x.s, x.log, x.today, x.fresh, extraToday()); }, page: () => streakHtml(true), seen: seenMedals, family: familyStreaks },
+    streak: { strip: () => { if (!GAMES.length) return ''; const x = myStreak(); return streakStrip(x.s, x.log, x.today, x.fresh, extraToday(), nudge()); }, today: todayNote, page: () => streakHtml(true), seen: seenMedals, family: familyStreaks },
     solved: (id) => { SOLVED[id] = SOLVED[id] || Date.now(); store.set('solved', SOLVED); } });
 } catch (e) { console.error(e); freshPage(); }
 function showAll() {
