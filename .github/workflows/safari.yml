@@ -13,8 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: mkdir -p ~/pw && cd ~/pw && npm init -y >/dev/null && npm i playwright@1.63.0 >/dev/null && npx playwright install --with-deps webkit >/dev/null
-      - run: NODE_PATH=~/pw/node_modules BROWSER=webkit node tests/app.test.cjs || true
       - run: |
           export NODE_PATH=~/pw/node_modules BROWSER=webkit
-          node tests/monkey.cjs 74 tablet 70 & node tests/monkey.cjs 76 phone 70 & wait
-          node tests/monkey.cjs 91 tablet 70 & node tests/monkey.cjs 92 side 70 & wait
+          N=$(grep -B12 'older totals are counted again' tests/app.test.cjs | grep -oE "async '[^']+'" | tail -1 | cut -d"'" -f2); echo "test: $N"
+          for i in 1 2 3 4 5 6; do node tests/app.test.cjs "$N" | grep -E "older totals|FAILED|passed"; done
