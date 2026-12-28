@@ -1,7 +1,11 @@
 name: Safari's engine
+# The browser tests once more in WebKit. Started by hand from the Actions tab, or by pushing a branch called check-...
 on:
+  workflow_dispatch:
   push:
     branches: ['check-*']
+permissions:
+  contents: read
 jobs:
   webkit:
     runs-on: ubuntu-latest
@@ -9,11 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: mkdir -p ~/pw && cd ~/pw && npm init -y >/dev/null && npm i playwright@1.63.0 >/dev/null && npx playwright install --with-deps webkit >/dev/null
+      - run: NODE_PATH=~/pw/node_modules BROWSER=webkit node tests/app.test.cjs || true
       - run: |
           export NODE_PATH=~/pw/node_modules BROWSER=webkit
-          node tests/probe.cjs || true
-          node tests/monkey.cjs 74 tablet 70 & node tests/monkey.cjs 75 tablet 70 & wait
-          node tests/monkey.cjs 76 phone 70 & node tests/monkey.cjs 77 tablet 70 & wait
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: shots, path: 'shot-wide*.png', if-no-files-found: ignore }
+          node tests/monkey.cjs 74 tablet 70 & node tests/monkey.cjs 76 phone 70 & wait
+          node tests/monkey.cjs 91 tablet 70 & node tests/monkey.cjs 92 side 70 & wait
