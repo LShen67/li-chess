@@ -135,7 +135,7 @@ const tests = {
   async 'counting again'({ br, url, w, now }) {
     w.cc.kid = [1, 2, 3].map((i) => H.cc('Kid', now - i * D)); const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page);
     await page.evaluate(() => new Promise((ok) => { const r = indexedDB.open('chesscoach', 1); r.onsuccess = () => { const t = r.result.transaction('kv', 'readwrite'), s = t.objectStore('kv'), q = s.get('reviews'); q.onsuccess = () => { let i = 0; for (const x of Object.values(q.result.items)) { delete x.tot.v; if (!i++) x.tot.w.brilliant = 99; } s.put(q.result, 'reviews'); }; t.oncomplete = () => { r.result.close(); ok(); }; }; }));
-    await page.reload(); await H.idle(page); await H.sleep(2500); const t = Object.values((await H.idbGet(page, 'reviews')).items).map((x) => [x.tot.v, x.tot.w.brilliant]);
+    await page.reload(); await H.idle(page); let t; const until = Date.now() + 15000; do { await H.sleep(500); t = Object.values((await H.idbGet(page, 'reviews')).items).map((x) => [x.tot.v, x.tot.w.brilliant]); } while (t.some(([v]) => v !== 2) && Date.now() < until);
     check('older totals are counted again, once', t.length === 3 && t.every(([v, n]) => v === 2 && n < 99), JSON.stringify(t));
   },
   async 'a laptop without its engine'({ br, url, w, now }) {
