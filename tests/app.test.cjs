@@ -3,7 +3,7 @@
 'use strict';
 const H = require('./harness.cjs'), D = 864e5, only = process.argv[2];
 let failed = 0;
-const check = (name, ok, more) => { if (!ok) failed++; console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (more == null ? '' : '   [' + String(more).replace(/\s+/g, ' ').slice(0, 220) + ']')); };
+const check = (name, ok, more) => { if (!ok) failed++; console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (more == null ? '' : '   [' + String(more).replace(/\s+/g, ' ').slice(0, 700) + ']')); };
 const LAPTOP = { viewport: { width: 1366, height: 768 }, isMobile: false, hasTouch: false, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140 Safari/537.36' };
 const KEY = { key: 'github_pat_' + 'x'.repeat(30) }, kid = (o) => ({ user: { cc: 'Kid', li: '', max: '300', at: 1 }, ...o });
 const look = async (p) => { await H.idle(p); await p.click('#newGo'); await H.sleep(400); await H.idle(p); };
@@ -329,6 +329,7 @@ const tests = {
     check('a pawn at the end: the player is asked', (await page.locator('.promo [data-p]').count()) === 4 && !(await page.evaluate(() => chessCoachDebug.tried()))); await page.click('.promo [data-p=n]');
     const T = await page.evaluate(() => chessCoachDebug.tried().played[0].san); check('and it becomes a knight', T === 'a8=N' && (await page.locator('.promo').count()) === 0, T);
     await page.click('[data-act2=leave]'); await page.click('#rvBoard [data-sq=a7]'); await page.click('#rvBoard [data-sq=a8]'); await page.click('.promo-no'); check('or changes their mind', (await page.locator('.promo').count()) === 0 && !(await page.evaluate(() => chessCoachDebug.tried())));
+    await page.click('#rvBoard [data-sq=a7]'); await page.click('#rvBoard [data-sq=a8]'); await page.click('#scBack'); await page.click('[data-sc=go]'); check('the question is gone when the position is opened again', (await page.locator('.promo').count()) === 0);
     const judged = () => page.waitForFunction(() => { const t = chessCoachDebug.tried(); return t && t.cls[t.ply - 1] && !t.busy && !t.note; }, null, { timeout: 15000 }).catch(() => {});
     await page.click('#rvBoard [data-sq=a1]'); await page.click('#rvBoard [data-sq=b2]'); await judged(); const his = await page.isEnabled('[data-act2=reply]'); await page.click('[data-act2=reply]'); await judged();
     check('without arrows the engine plays the other side only', his && !(await page.isEnabled('[data-act2=reply]')) && (await page.textContent('[data-act2=reply]')) === 'Your move', await page.textContent('#rvTry'));
@@ -339,7 +340,7 @@ const tests = {
   await H.load(); const br = await H.chromium.launch(), todo = Object.entries(tests).filter(([n]) => !only || n.includes(only));
   const next = async () => { for (let t; (t = todo.shift());) {
     const { s, st, url } = await H.serve(), w = H.world(); w.cc.kid = [];
-    try { await t[1]({ br, url, st, w, now: Date.now() }); } catch (e) { check(t[0] + ' came to a stop: ' + e.message.split('\n')[0], false); }
+    try { await t[1]({ br, url, st, w, now: Date.now() }); } catch (e) { check(t[0] + ' came to a stop: ' + e.message.split('\n').slice(0, 9).join(' '), false); }
     s.closeAllConnections(); s.close();
   } };
   await Promise.all([1, 2, 3, 4].map(next)); await br.close(); console.log(failed ? failed + ' FAILED' : 'All passed'); process.exit(failed ? 1 : 0);

@@ -851,7 +851,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (deep) { deep = null; if (engine) engine.stop(); if (peeking && scout) scout.stop(); }
     if ($('rvDeepGo')) { $('rvDeepGo').textContent = deepName(); }
   }
-  function leaveDeep() { stopDeep(); $('rvDeep').innerHTML = ''; }   // another position comes on the board: what was said is not about that one
+  function leaveDeep() { stopDeep(); movable.close(); $('rvDeep').innerHTML = ''; }   // another position comes on the board: what was said is not about that one
   // For a position on its own (openPosition): the small engine has its first arrows in a moment, while a big one may take seconds
   // just to start; then this device's own engine looks deeper, for a minute at most unless it is asked to go on
   function bestNow() { if (R && R.alone && !T && R.arrow && !deep && !$('rvOut').hidden && root.classList.contains('on') && !endEval(R.fens[0])) lookDeeper(true); }

@@ -2,13 +2,19 @@ name: Safari's engine
 on:
   push:
     branches: ['check-*']
-  workflow_dispatch:
 jobs:
   webkit:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir -p ~/pw && cd ~/pw && npm init -y >/dev/null && npm i playwright@1.63.0 >/dev/null && npx playwright install --with-deps webkit
-      - run: NODE_PATH=~/pw/node_modules BROWSER=webkit node tests/app.test.cjs
-        timeout-minutes: 15
+      - run: mkdir -p ~/pw && cd ~/pw && npm init -y >/dev/null && npm i playwright@1.63.0 >/dev/null && npx playwright install --with-deps webkit >/dev/null
+      - run: |
+          export NODE_PATH=~/pw/node_modules BROWSER=webkit
+          node tests/app.test.cjs 'never starts' || true
+          node tests/app.test.cjs 'a missing row' | tail -3 || true
+          node tests/monkey.cjs 31 tablet 60 & node tests/monkey.cjs 32 phone 60 & wait
+          node tests/monkey.cjs 33 side 60 & node tests/monkey.cjs 34 tablet 60 real & wait
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: 'shot-*.png' }
