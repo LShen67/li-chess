@@ -355,7 +355,9 @@
 <script>
   // If the app can't start, say so where people look, rather than leaving a button that does nothing
   function liChessTrouble(why) { if (!window.liChessStarted) { document.getElementById('settings').hidden = false; document.getElementById('loadStatus').textContent = 'Li Chess couldn\'t start on this device: ' + why + '. Close it and open it again; if this stays, update the browser.'; } }
-  window.addEventListener('error', function (e) { if (e.target && e.target.tagName && e.target.tagName !== 'SCRIPT') { return; } liChessTrouble(e.message || 'a file didn\'t load'); }, true);
+  // Just after an update, a slow connection can mix old and new files: opening it once more puts that right (once a minute at most)
+  function liChessAgain() { try { if (window.liChessStarted || navigator.onLine === false || Date.now() - (+sessionStorage.getItem('chesscoach.again') || 0) < 60000) { return; } sessionStorage.setItem('chesscoach.again', Date.now()); setTimeout(function () { if (!window.liChessStarted) { location.reload(); } }, 1500); } catch (x) { /* it says so below */ } }
+  window.addEventListener('error', function (e) { if (e.target && e.target.tagName && e.target.tagName !== 'SCRIPT') { return; } liChessAgain(); liChessTrouble(e.message || 'a file didn\'t load'); }, true);
   setTimeout(function () { liChessTrouble('it is taking too long'); }, 15000);
 </script>
 <script type="module" src="app.js"></script>

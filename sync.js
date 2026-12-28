@@ -2,7 +2,7 @@
 // holds a key that can reach only that repository. A round is: see what changed there, merge it with what is here, and
 // send back anything it was missing. Merging only ever adds (the best stars, the deepest review), so two devices can be
 // used at once, or offline, and nobody's progress is overwritten.
-import { strength, KEEP } from './pace.js';
+import { strength, KEEP, reviewDay } from './pace.js';
 import { mergeRun } from './limit.js';
 import { mergeHistory } from './history.js';
 import { mergeStreak } from './streak.js';
@@ -10,7 +10,7 @@ import { mergeVideos } from './videos.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
-export const APP = 14;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it; 7: tournament games; 8: when mistakes happen, in each game's record; 9: one game a day; 10: its medals only from the day they were first seen; 11: medals for being brave, kept with the days; 12: today's game before the hunt;  13: lessons to watch; 14: up to 400 reviews a player, where an older page would cut them back to 100
+export const APP = 15;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it; 7: tournament games; 8: when mistakes happen, in each game's record; 9: one game a day; 10: its medals only from the day they were first seen; 11: medals for being brave, kept with the days; 12: today's game before the hunt;  13: lessons to watch; 14: up to 400 reviews a player, where an older page would cut them back to 100; 15: and those of the newest games, where an older page would keep the latest reviewed
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */
@@ -51,8 +51,13 @@ export const mergeProgress = (a, b) => ({
 export function mergeGames(a, b) {
   const own = (g) => g.src === 'Tournament', kept = {};
   for (const x of [a, b]) for (const g of (x && x.games) || []) if (own(g)) kept[g.id] = kept[g.id] ? first(kept[g.id], g) : g;
-  if (!Object.keys(kept).length) return later(a, b) || null;
-  const bare = (x) => x && { ...x, games: x.games.filter((g) => !own(g)) }, top = later(bare(a), bare(b));
+  if (!a || !b) return a || b || null;
+  const bare = (x) => ({ ...x, games: x.games.filter((g) => !own(g)) }), p = bare(a), q = bare(b), top = later(p, q), low = top === p ? q : p;
+  // An account's games newer than any of it in the list on top: the device that saved last couldn't fetch them itself
+  const acc = (g) => g.src + ':' + String(g.me || '').toLowerCase(), newest = {}, ids = new Set(top.games.map((g) => g.id));
+  for (const g of top.games) newest[acc(g)] = Math.max(newest[acc(g)] || 0, g.date);
+  for (const g of low.games) if (!ids.has(g.id) && g.date > (newest[acc(g)] || Infinity)) kept[g.id] = g;
+  if (!Object.keys(kept).length) return top;
   return { ...top, games: [...top.games, ...Object.values(kept)].sort((x, y) => y.date - x.date || (x.id < y.id ? -1 : 1)) };
 }
 // When two players turn out to be one person, their accounts and loaded games are put together, not just the latest kept
@@ -70,9 +75,10 @@ export const gatherGames = (a, b) => together(a, b, (top, low) => {
   return add.length ? { games: [...top.games, ...add].sort((x, y) => y.date - x.date) } : null;
 });
 export function mergeReviews(a, b) {
-  const rank = (r) => [strength(r), (r.sum ? 1 : 0) + (!r.tot ? 0 : r.tot.w && r.tot.w.gems ? 3 : r.tot.w && r.tot.w.great != null ? 2 : 1), r.at || 0];
+  const rank = (r) => [strength(r), (r.sum ? 1 : 0) + (!r.tot ? 0 : r.tot.w && r.tot.w.gems ? 3 + (r.tot.v || 0) : r.tot.w && r.tot.w.great != null ? 2 : 1), r.at || 0];
   const items = union(a && a.items, b && b.items, (x, y) => { const p = rank(x), q = rank(y); for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return p[i] > q[i] ? x : y; return first(x, y); });
-  const order = Object.keys(items).sort((x, y) => (items[y].at || 0) - (items[x].at || 0) || (x < y ? -1 : 1)).slice(0, KEEP);
+  const day = Object.fromEntries(Object.keys(items).map((x) => [x, reviewDay(items[x])])), late = (x, y) => (items[y].at || 0) - (items[x].at || 0) || (x < y ? -1 : 1);
+  const order = Object.keys(items).sort((x, y) => (day[x] < day[y] ? 1 : day[x] > day[y] ? -1 : late(x, y))).slice(0, KEEP).sort(late);   // the newest games stay
   return { order, items: Object.fromEntries(order.map((id) => [id, items[id]])) };
 }
 // People. Each device names its own first player "Player 1", so the same person can turn up twice. Two players are the same
@@ -85,7 +91,7 @@ const onePerson = (p, q) => (unnamed(p) || unnamed(q) ? p.acc.some((x) => q.acc.
 export const monthOf = (it) => { const m = /^\d{4}-\d\d/.exec((it.meta && it.meta.date) || ''); return m ? m[0] : 'other'; };
 export function ofMonth(all, month) { const order = all.order.filter((id) => monthOf(all.items[id]) === month); return { order, items: Object.fromEntries(order.map((id) => [id, all.items[id]])) }; }
 // What tells two lots of reviews apart, without reading every move of them: a review never changes without one of these changing
-const gist = (r) => print(r.order.slice().sort().map((id) => { const it = r.items[id]; return [id, it.at || 0, it.depth || 0, it.eng || '', it.sum == null ? 0 : 1, it.tot ? (it.tot.w && it.tot.w.gems ? 3 : 1) : 0]; }));
+const gist = (r) => print(r.order.slice().sort().map((id) => { const it = r.items[id]; return [id, it.at || 0, it.depth || 0, it.eng || '', it.sum == null ? 0 : 1, it.tot ? (it.tot.w && it.tot.w.gems ? 3 + (it.tot.v || 0) : 1) : 0]; }));
 export function mergePeople(a, b) {
   const up = {}, find = (x) => { while (up[x]) x = up[x]; return x; };
   const link = (x, y) => { x = find(x); y = find(y); if (x !== y) up[x < y ? y : x] = x < y ? x : y; };
@@ -127,19 +133,19 @@ export function initSync(api) {
 
   async function call(path, options = {}) {
     let r;
-    try { r = await fetch(API + path, { cache: 'no-store', ...options, headers: { Authorization: 'Bearer ' + st.key, Accept: 'application/vnd.github+json', ...(options.headers || {}) } }); } catch (e) { throw new Trouble('No connection just now. It will sync by itself later.', 'offline'); }
+    try { r = await fetch(API + path, { cache: 'no-store', signal: AbortSignal.timeout(9e4), ...options, headers: { Authorization: 'Bearer ' + st.key, Accept: 'application/vnd.github+json', ...(options.headers || {}) } }); } catch (e) { throw new Trouble('No connection just now. It will sync by itself later.', 'offline'); }
     if (r.status === 401) throw new Trouble('The key has expired or was removed. Make a new one to carry on.', 'key');
     if (r.status === 409 || (r.status === 422 && options.method)) throw new Trouble('Another device was saving too', 'again');
-    if (r.status === 429 || (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0')) throw new Trouble('GitHub asked us to slow down. It will sync by itself later.', 'offline');
+    if (r.status === 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after')))) throw new Trouble('GitHub asked us to slow down. It will sync by itself later.', 'offline');
     if (r.status === 403 || r.status === 404) throw new Trouble(options.method ? 'The key can read the saved progress but not change it. Make one with Contents set to "Read and write".' : 'The key can\'t reach li-chess-data. When making it, choose "Only select repositories" and pick li-chess-data.', 'key');
     if (!r.ok) throw new Trouble('GitHub answered ' + r.status + '. It will try again later.', 'offline');
     return r;
   }
   const fetched = async (name) => JSON.parse(await unzip(bytesOf(await (await call(name, { headers: { Accept: 'application/vnd.github.raw+json' } })).text())));
-  async function file(shas, name, read, merge, write, empty, print2 = print) {
+  async function file(shas, name, read, merge, write, empty, print2 = print, lost = empty) {
     const seen = (st.files || (st.files = {}))[name] || {}, here = await read(), mark = print2(here), there = shas[name];
     let all = here, send;
-    if (there && there !== seen.sha) {
+    if (there && (there !== seen.sha || (mark !== seen.mark && lost(here)))) {   // nothing here, but something there: the browser has cleared it away, so it is fetched again, never sent as empty
       const remote = await fetched(name);
       all = merge(here, remote);
       if (print2(all) !== mark) await write(all);
@@ -179,7 +185,7 @@ export function initSync(api) {
       if (split) {
         const mine = await read(id), prefix = sid + '.reviews.', there = Object.keys(shas).filter((n) => n.startsWith(prefix) && n !== prefix + 'txt').map((n) => n.slice(prefix.length, -4));
         for (const month of [...new Set([...mine.order.map((k) => monthOf(mine.items[k])), ...there])].sort().reverse()) {
-          await file(shas, prefix + month + '.txt', async () => ofMonth(await read(id), month), merge, (x) => write(id, x, merge), empty, gist);
+          await file(shas, prefix + month + '.txt', async () => ofMonth(await read(id), month), merge, (x) => write(id, x, merge), empty, gist, () => !mine.order.length);
         }
       } else await file(shas, sid + '.' + kind + '.txt', () => read(id), merge, (x) => write(id, x, merge), empty);
       for (const name of olds) try { await call(name, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Sync', sha: shas[name] }) }); delete st.files[name]; } catch (e) { /* another device did it, or next time */ }

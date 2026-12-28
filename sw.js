@@ -15,6 +15,6 @@ self.addEventListener('fetch', (e) => {
     const saved = await (await caches.open(CACHE)).match(key);
     if (!saved) return net;
     const late = new Promise((r) => setTimeout(() => r(saved), 5000));
-    return Promise.race([net.catch(() => saved), late]);
+    return Promise.race([net.then((res) => (res.status >= 500 || res.status === 429 ? saved : res)).catch(() => saved), late]);
   })());
 });

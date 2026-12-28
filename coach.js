@@ -21,7 +21,7 @@ const KEY = '<dl class="ca-key">' + [['Found', 'You spotted it.'], ['Missed', 'I
 export function catchCard(records, since, span, practise, want) {
   const old = records.some((r) => r.d < since), t = tally(old && span !== 'all' ? records.filter((r) => r.d >= since) : records), n = (o, k) => o[k] || 0, all = (p) => [p.missed, p.found].map((o) => Object.values(o).reduce((a, b) => a + b, 0)), [m, f] = all(t.all), late = tally(records, want), pc = (p) => (rate(...all(p)) == null ? null : rate(...all(p)) + '%'), apiece = (p) => (gives(p) == null ? null : gives(p).toFixed(1));
   const given = Object.values(t.all.own).reduce((a, b) => a + b, 0), g = gives(t.all), often = g ? Math.round(1 / g) : 0;
-  if (!(m + f + given)) return '';
+  if (!(m + f + given) && !old) return '';
   const words = (say) => (!late.ok || say(late.last) == null ? '' : 'Last ' + late.last.n + ' games: ' + say(late.last) + (say(late.before) == null ? '' : ', against ' + say(late.before) + ' in the ' + late.before.n + ' before') + '.');
   const tile = (name, value, unit, says, late) => '<div class="ca-t"><span class="ca-l">' + name + '</span><span class="ca-v">' + value + (unit ? '<small> ' + unit + '</small>' : '') + '</span><span>' + says + '</span>' + (late ? '<span class="note">' + late + '</span>' : '') + '</div>';
   const row = ([k, x]) => { const a = n(t.all.missed, k), b = n(t.all.found, k), o = n(t.all.own, k), r = rate(a, b);

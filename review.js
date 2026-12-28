@@ -9,7 +9,7 @@ import { crewSize, share } from './crew.js';
 import { gameByLink } from './lichess.js';
 import { story } from './story.js';
 import { exchange, VAL } from './targets.js';
-import { initPace, howLong, strength, KEEP } from './pace.js';
+import { initPace, howLong, strength, KEEP, reviewDay } from './pace.js';
 
 /* ---------------- Reading a PGN ---------------- */
 
@@ -17,7 +17,8 @@ import { initPace, howLong, strength, KEEP } from './pace.js';
 // may follow one another (Lichess writes two), variations (…) may nest and are skipped, and marks (!, ?, $1) are dropped.
 export function parsePgn(text) {
   const headers = {};
-  const body = String(text || '').replace(/^\s*\[(\w+)\s+"((?:[^"\\]|\\.)*)"\]\s*$/gm, (_, k, v) => { headers[k] = v.replace(/\\(.)/g, '$1'); return ' '; });
+  const tag = (_, k, v) => { headers[k] = v.replace(/\\(.)/g, '$1'); return ' '; };
+  const body = String(text || '').replace(/\[(\w[\w-]*)\s+"((?:[^"\\\n]|\\.)*)"\s*\]/g, tag).replace(/^\s*\[(\w[\w-]*)\s+"(.*)"\s*\]\s*$/gm, tag);   // several on a line, or with quotes inside, too
   const moves = [], clocks = [];
   let depth = 0, i = 0;
   while (i < body.length) {
@@ -36,7 +37,9 @@ export function parsePgn(text) {
       while (j < body.length && !/[\s{}()]/.test(body[j])) j++;
       let tok = body.slice(i, j);
       i = j;
-      if (depth > 0 || /^\$\d+$/.test(tok) || /^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)) continue;
+      const end = tok.replace(/[–—]/g, '-').replace(/½/g, '1/2');
+      if (depth === 0 && /^(1-0|0-1|1\/2-1\/2)$/.test(end) && !headers.Result) headers.Result = end;   // no header says it, but the moves do
+      if (depth > 0 || /^\$\d+$/.test(tok) || /^(1-0|0-1|1\/2-1\/2|\*)$/.test(end) || /^(e\.p\.|N|\d+|[-+=\/±∓⩲⩱∞□]+)$/.test(tok)) continue;   // and signs such as += or e.p.
       tok = tok.replace(/^\d+\.+/, '').replace(/[!?]+$/, '');
       if (tok && !/^\.+$/.test(tok)) moves.push(tok.replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O'));
     }
@@ -59,6 +62,7 @@ export const KINDS = {
   miss: { label: 'Miss', sym: '✗', text: 'a missed chance' },
   blunder: { label: 'Blunder', sym: '??', text: 'a blunder' },
 };
+export const LABELS = 2;   // raise this when the rules for the labels change: the totals kept with the reviews are then counted again. 2: a piece that was lost anyway is no sacrifice
 const ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 const KEY = { brilliant: 1, great: 1, inaccuracy: 0, mistake: 1, miss: 1, blunder: 1 };   // the moments worth stopping at
 
@@ -72,11 +76,26 @@ export function winOf(e, side) {
 const capCp = (e) => (e.mate != null ? (e.mate > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, e.cp)));
 
 // The most material the side to move can win at once by capturing a piece (not a pawn)
-function hanging(fen) {
-  const c = new Chess(fen);
-  let most = 0;
-  for (const m of c.moves({ verbose: true })) if (m.captured && m.captured !== 'p') most = Math.max(most, exchange(fen, m));
-  return most;
+function hanging(fen, skip = {}) {   // skip: { square: what could be won there already, before the move }
+  const out = {};
+  for (const m of new Chess(fen).moves({ verbose: true })) if (m.captured && m.captured !== 'p' && m.captured !== 'k') out[m.to] = Math.max(out[m.to] || 0, exchange(fen, m));
+  for (const sq of Object.keys(out)) out[sq] -= skip[sq] || 0;
+  return out;
+}
+// What a move offers: only what it puts at risk itself. A piece that was going to be lost anyway is no sacrifice
+function offer(p) {
+  const now = Object.values(hanging(p.fenAfter)), took = VAL[p.move.captured] || 0;
+  if (Math.max(0, ...now) - took < 2) return 0;   // nothing much is on offer, whatever stood there before
+  const f = p.fenBefore.split(' ');
+  f[1] = f[1] === 'w' ? 'b' : 'w'; f[3] = '-';   // as if the other side were to move
+  let was = {};
+  try { was = hanging(f.join(' ')); } catch (e) { /* nothing to compare with */ }
+  // The biggest piece left where it was attacked, though it could have been saved, is offered too, unless another was attacked as well
+  const at = Object.keys(was).filter((s) => was[s] >= 2).sort((x, y) => was[y] - was[x]), free = (s) => new Chess(p.fenBefore).moves({ square: s, verbose: true }).some((m) => (hanging(m.after)[m.to] || 0) < 2);
+  if (at.length && at[0] !== p.move.from && free(at[0])) was[at[0]] = at[1] ? was[at[1]] : 0;
+  // The piece that moved: if it could have gone somewhere safe, giving it up was a choice
+  const from = p.move.from, safe = () => new Chess(p.fenBefore).moves({ square: from, verbose: true }).some((m) => (hanging(m.after)[m.to] || 0) < 2), lost = was[from] && !safe() ? was[from] : 0;
+  return Math.max(0, ...Object.values(hanging(p.fenAfter, { ...was, [p.move.to]: lost })));
 }
 
 // One move's label. p: { fenBefore, fenAfter, move (chess.js), prev (the move before), before, after (evaluations from
@@ -95,9 +114,9 @@ export function classify(p) {
   const recapture = !!(p.prev && p.prev.captured && p.move.captured && p.prev.to === p.move.to);
   if (isBest || loss <= 2) {
     // A piece offered: what the opponent can now win at once, less what this move took
-    const offered = hanging(p.fenAfter) - (VAL[p.move.captured] || 0);
     const without = isBest ? second : wb;   // how things stood without this move
-    if (offered >= 2 && wa >= 45 && (without == null || without < 90)) return { ...out, kind: 'brilliant', offered };
+    const offered = wa >= 45 && (without == null || without < 90) ? offer(p) - (VAL[p.move.captured] || 0) : 0;   // the slow part comes last
+    if (offered >= 2) return { ...out, kind: 'brilliant', offered };
   }
   if (isBest) {
     const free = p.move.captured && exchange(p.fenBefore, p.move) >= 1;   // simply taking something is not "great"
@@ -174,7 +193,9 @@ export function initReview(api) {
   let engine = null, run = 0, deep = null, BOOK = null, crew = [], batch = null;
   const wanted = () => (store.get('engine', 'lite') === 'full' ? 'full' : 'lite');
   // The engine this device has chosen; if the full one won't run here, say so and go back to the built-in one
-  async function getEngine() {
+  let starting = null;   // a full one takes seconds to start: whoever asks meanwhile gets the same one
+  const getEngine = () => starting || (starting = findEngine().finally(() => { starting = null; }));
+  async function findEngine() {
     const kind = wanted();
     if (engine && engine.kind === kind) return engine;
     if (engine) { engine.w.terminate(); engine = null; }
@@ -315,6 +336,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     status('Checked in ' + howLong(took) + ' ' + how(r) + '.', 1);
     r.saved = await save(r);
     if (!r.saved) status('Checked, but this device had no room to save it.', 1);
+    else if (r.old) status('Checked. It isn\'t kept in the list: the newest ' + KEEP + ' games are, and this one is older.', 1);
     if (r === R) draw();
   }
   const how = (r) => (r.depth === SMART ? 'with a smart review' : 'at depth ' + r.depth) + (r.eng === 'full' ? (r.depth === SMART ? ' and' : ' with') + ' the full engine' : '');
@@ -335,26 +357,30 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const acc = r.ev.every(Boolean) ? accuracy(r.ev) : null, n = (side, kind) => r.cls.filter((c, i) => c && c.kind === kind && r.played[i].color === side).length;
     const one = (side) => ({ acc: acc && acc[side] != null ? Math.round(acc[side]) : null, brilliant: n(side, 'brilliant'), great: n(side, 'great'), blunder: n(side, 'blunder'),
       gems: r.cls.flatMap((c, i) => (c && r.played[i].color === side && (c.kind === 'brilliant' || c.kind === 'great') ? [[i, c.kind]] : [])) });
-    return { w: one('w'), b: one('b') };
+    return { v: LABELS, w: one('w'), b: one('b') };
   }
-  // Reviews saved before there were summaries and totals get theirs, quietly, once
+  // Reviews saved before there were summaries and totals, or labelled by older rules, get theirs, quietly, once
   async function writeTales() {
-    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null || !all.items[id].tot || !all.items[id].tot.w.gems) : [];
+    const all = await idb.get('reviews'), todo = all ? all.order.filter((id) => all.items[id].sum == null || !all.items[id].tot || (all.items[id].tot.v || 0) < LABELS) : [];
     if (!todo.length || batch || (R && !R.done)) return;
-    const done = {};
+    let done = {}, n = 0;
+    const put = () => { const some = done; done = {}; return idb.update('reviews', (now) => {   // it may have changed meanwhile
+      if (!now) return now;
+      for (const id of Object.keys(some)) if (now.items[id] && now.items[id].at === all.items[id].at) Object.assign(now.items[id], some[id]);
+      return now;
+    }); };
     for (const id of todo) {
-      const it = all.items[id], r = await prepare(it.moves, it.meta, it.clocks);
-      if (r.error) { done[id] = { sum: '', tot: { w: { great: 0, gems: [] }, b: { great: 0, gems: [] } } }; continue; }
+      const it = all.items[id], t = it.tot;
+      if (it.sum && !/ by agreement/.test(it.sum) && t && t.w && t.w.gems && !t.w.brilliant && !t.b.brilliant) { done[id] = { tot: { ...t, v: LABELS } }; continue; }   // the new rule only ever takes a brilliant move away
+      if (++n % 20 === 0) await put();   // so a page closed half way doesn't start all over again
+      const r = await prepare(it.moves, it.meta, it.clocks);
+      if (r.error) { done[id] = { sum: '', tot: { v: LABELS, w: { great: 0, gems: [] }, b: { great: 0, gems: [] } } }; continue; }
       r.ev = it.ev; r.info = it.info;
       for (let i = 0; i < r.played.length; i++) label(i, r);
-      done[id] = { sum: it.sum == null ? tale(r) : it.sum, tot: totals(r) };
+      done[id] = { sum: tale(r) || it.sum || '', tot: totals(r) };
       await new Promise((ok) => setTimeout(ok, 0));   // let the screen breathe
     }
-    await idb.update('reviews', (now) => {   // it may have changed meanwhile
-      if (!now) return now;
-      for (const id of Object.keys(done)) if (now.items[id] && now.items[id].at === all.items[id].at) Object.assign(now.items[id], done[id]);
-      return now;
-    });
+    await put();
     recent();
   }
   const item = (r) => ({ at: Date.now(), meta: r.meta, moves: r.played.map((m) => m.san), clocks: r.clocks, depth: r.depth, eng: r.eng, sum: tale(r), tot: totals(r), ev: r.ev, info: r.info });
@@ -362,14 +388,16 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const all = old || { order: [], items: {} };
     if (all.items[id] && strength(all.items[id]) > strength(it)) return all;
     all.items[id] = it;
-    all.order = [id, ...all.order.filter((x) => x !== id)].slice(0, KEEP);
+    all.order = [id, ...all.order.filter((x) => x !== id)];
+    if (all.order.length > KEEP) { const day = Object.fromEntries(all.order.map((x) => [x, reviewDay(all.items[x])])), stay = new Set(all.order.slice().sort((x, y) => (day[x] < day[y] ? 1 : day[x] > day[y] ? -1 : 0)).slice(0, KEEP)); all.order = all.order.filter((x) => stay.has(x)); }   // the newest games stay, not the latest reviewed
     for (const k of Object.keys(all.items)) if (!all.order.includes(k)) delete all.items[k];
     return all;
   }
   async function save(r) {   // true if it is safely on this device
-    const id = idOf(r), it = item(r), ok = !!(await idb.update('reviews', (all) => keep(all, id, it)));
+    const id = idOf(r), it = item(r), ok = await idb.update('reviews', (all) => keep(all, id, it));
+    r.old = !!(ok && ok.items && !ok.items[id]);
     recent();
-    return ok;
+    return !!ok;
   }
   async function recent() {
     const all = (await idb.get('reviews')) || { order: [], items: {} };
@@ -416,6 +444,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvStop').hidden = true;
     stayAwake(false);
     stopDeep();
+    if (R) r.arrow = R.arrow;   // as the button says
     R = r;
     $('rvOut').hidden = false;
     $('rvSetup').classList.add('folded');
@@ -426,8 +455,9 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     return build(moves, meta, clocks);
   }
   const good = (it, depth) => !!it && strength(it) >= strength({ depth, eng: wanted() });   // already done at least this well
-  async function engineReady() {
+  async function engineReady(auto) {
     if (wanted() !== 'full' || (await haveFull())) return true;
+    if (api.laptop || auto) { store.set('engine', 'lite'); return true; }   // it is gone from the browser's storage, or there is a newer one: the small engine does the work until it is back (lab.js)
     status('Download the full engine first, or choose the standard one.', 0);
     return false;
   }
@@ -465,7 +495,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (todo.length) await runAll(todo, SMART, 'tap Upgrade on the Report tab to carry on');
   }
   async function reviewGames(list) {   // smart reviews of these games, for Check new games; returns how many were done
-    if (!(await engineReady())) return 0;
+    if (!(await engineReady(true))) return 0;
     const todo = [];
     for (const g of list) { const r = await prepare(...argsOf(g)); if (!r.error && r.played.length > 1) todo.push(r); }
     return todo.length ? (await runAll(todo, SMART, 'tap Check new games to carry on')) || 0 : 0;
@@ -501,7 +531,9 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     try {
       if (/lichess\.org\//.test(text) && !/\s/.test(text)) { status('Fetching the game from Lichess…', 0); text = (await gameByLink(text)) || text; }
     } catch (e) { status(e instanceof TypeError ? 'Lichess didn\'t return that game. Check the link, and your connection.' : e.message, 0); return; }
-    const p = parsePgn(text), h = p.headers, user = store.get('user', {}) || {};
+    const p = parsePgn(text), h = p.headers, four = (f) => f.trim().split(/\s+/).slice(0, 4).join(' ');
+    if (h.FEN && four(h.FEN) !== four(new Chess().fen())) { status('This game starts from a set-up position. Only games from the usual starting position can be reviewed.', 0); return; }
+    const user = store.get('user', {}) || {};
     const mine = [user.li, user.cc].join(' ').split(/[\s,;]+/).filter(Boolean).map((x) => x.toLowerCase());
     const me = mine.includes((h.Black || '').toLowerCase()) ? 'b' : 'w';
     start(p.moves, { white: h.White || 'White', black: h.Black || 'Black', whiteElo: h.WhiteElo || '', blackElo: h.BlackElo || '', result: h.Result || '',
@@ -776,13 +808,14 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (endEval(fen)) { $('rvDeep').innerHTML = '<p class="note">The game is over in this position.</p>'; deep = null; return; }
     $('rvDeepGo').textContent = 'Stop';
     if (T) { try { await tryQuick; } catch (e) { /* said already */ } if (deep !== mine) return; if (tryBusy) { tryRun++; engine.stop(); tryBusy = false; tryNote = ''; drawTry(); } }   // this takes the place of the closer look
-    const eng = await getEngine();
+    const eng = await getEngine(), lost = () => { if (engine === eng) { eng.w.terminate(); engine = null; } if (deep === mine) { stopDeep(); $('rvDeep').innerHTML = '<p class="note">The engine stopped. Try again.</p>'; } };
+    try { await Promise.race([eng.chain, eng.died]); } catch (e) { lost(); return; }   // a stop is only heard once a search has begun, so wait until it can begin at once
     if (deep !== mine) return;
     const showLines = (lines, d) => {
       if (deep !== mine) return;
       $('rvDeep').innerHTML = '<p class="note" style="margin:0 0 6px">Depth ' + d + ', the three best moves</p>' + lines.map((l) => '<p class="rv-line"><b class="rv-ev">' + fmt(l) + '</b> ' + esc(sanLine(fen, l.pv, 10)) + '</p>').join('');
     };
-    await eng.analyse(fen, { depth: 30, multipv: 3, onInfo: (lines, d) => { if (d >= 8) showLines(lines, d); } });
+    try { await Promise.race([eng.analyse(fen, { depth: 30, multipv: 3, onInfo: (lines, d) => { if (d >= 8) showLines(lines, d); } }), eng.died]); } catch (e) { lost(); return; }
     if (deep === mine) { deep = null; $('rvDeepGo').textContent = 'Look deeper at this position'; }
   }
 

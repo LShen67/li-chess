@@ -38,7 +38,7 @@ Everyday use is one button, Check new games (`checkNew` in `app.js`): it fetches
 
 On a computer there is a fifth tab, Laptop (`lab.js`): deep reviews of every player's games in one run, with one engine per core as far as memory allows (about 0.5 GB for each full one; four side by side were 3.5 times as fast as one). Phones and tablets don't show it: they get the results by sync.
 
-Reviews are synced in one file for each month the games were played in, so a save sends only the month that changed. The latest 400 for each player are kept (`KEEP` in `pace.js`).
+Reviews are synced in one file for each month the games were played in, so a save sends only the month that changed. Those of the newest 400 games of each player are kept (`KEEP` in `pace.js`).
 
 The weekly target's puzzles are the hunt's golden caves: eight seconds to look before a piece can be touched, and a catch first time without clues earns an extra monster under the hunt limit. `coach.js` makes a page to print for a coach, with a running tally of each target missed and found. A computer always uses the full-strength engine and downloads it once by itself.
 
@@ -70,3 +70,7 @@ One game a day (`streak.js`): a log of the days with a game, kept with the playe
 Today's game first (`limit.js`): with the hunt limit on, the caves stay shut each day until a game has been played that day; the app looks for it every minute while it waits. When the game comes in, the monsters wake up with a fanfare and any new medal is shown, once a day on each device. A grown-up's password opens them for the rest of the day. It can be turned off, with the password, beside the hunt limit in the settings.
 
 Lessons to watch (`videos.js`): YouTube videos a grown-up picks for a player, kept with the player's progress and synced. They show on the Report, where they are added and removed, and in the hunt, where they stay open while the caves wait for the day's game. Only YouTube links are taken.
+
+## Tests
+
+`node --test tests/rules.test.mjs` checks the rules (labels, merging, streaks, pasted games). `node tests/app.test.cjs` opens the app in a browser with made-up players and stand-ins for Lichess, Chess.com and GitHub, so nothing real is asked (needs Playwright with Chromium).

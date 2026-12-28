@@ -1,0 +1,168 @@
+// The app in a real browser, with made-up players, games and sites. Needs Playwright with Chromium.
+// Run: node tests/app.test.cjs [part of a name]        APP_DIR=<folder> tests another copy
+'use strict';
+const H = require('./harness.cjs'), D = 864e5, only = process.argv[2];
+let failed = 0;
+const check = (name, ok, more) => { if (!ok) failed++; console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (more == null ? '' : '   [' + String(more).replace(/\s+/g, ' ').slice(0, 220) + ']')); };
+const LAPTOP = { viewport: { width: 1366, height: 768 }, isMobile: false, hasTouch: false, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140 Safari/537.36' };
+const KEY = { key: 'github_pat_' + 'x'.repeat(30) }, kid = (o) => ({ user: { cc: 'Kid', li: '', max: '300', at: 1 }, ...o });
+const look = async (p) => { await H.idle(p); await p.click('#newGo'); await H.sleep(400); await H.idle(p); };
+const games = async (p) => { const g = await H.idbGet(p, 'games'); return g ? g.games : []; };
+const sync = async (p) => { await p.evaluate(() => { document.getElementById('settings').hidden = false; if (document.getElementById('syncCard').hidden) document.querySelector('[data-do=sync]').click(); document.querySelector('[data-sync=now]').click(); }); await H.sleep(1500); };
+const hub = (w, kind) => [...w.gh.keys()].filter((n) => n.includes('.' + kind)).map((n) => H.ghRead(w, n));
+
+const tests = {
+  async 'a month that fails'({ br, url, w, now }) {
+    for (let i = 0; i < 6; i++) w.cc.kid.push(H.cc('Kid', Date.UTC(2026, 11, 10 + i, 15)));
+    const { page } = await H.phone(br, w); await H.setLs(page, kid());
+    await page.clock.install({ time: Date.UTC(2026, 11, 30, 12) }); await page.goto(url); await look(page);
+    w.cc.kid.push(H.cc('Kid', Date.UTC(2026, 11, 31, 16)), H.cc('Kid', Date.UTC(2027, 0, 1, 11)));
+    w.failMonth['2026/12'] = 429; await page.clock.setSystemTime(Date.UTC(2027, 0, 1, 12)); await look(page);
+    w.failMonth = {}; await look(page);
+    check('a month that failed once loses no game', (await games(page)).length === 8, (await games(page)).length + ' of 8');
+    w.failMonth['2026/12'] = 500; await page.click('#gear'); await page.click('#change'); await page.click('#load'); await H.sleep(1200);
+    check('loading by hand while a month fails keeps what is here', (await games(page)).length === 8, await page.textContent('#loadStatus'));
+  },
+  async 'two devices'({ br, url, w, now }) {
+    w.li.kidl = []; for (let i = 1; i < 5; i++) { w.cc.kid.push(H.cc('Kid', now - i * D)); w.li.kidl.push(H.li('KidL', now - i * D - 36e5)); }
+    const A = (await H.phone(br, w)).page, B = (await H.phone(br, w)).page, u = { user: { cc: 'Kid', li: 'KidL', max: '300', at: 1 }, sync: KEY, power: 'gentle' };
+    await H.setLs(A, { ...u, lichess: { token: 'tok', name: 'x' } }); await H.setLs(B, u);
+    await A.goto(url); await look(A); await sync(A); await B.goto(url); await H.idle(B); await H.sleep(2500); await H.idle(B);
+    w.li.kidl.push(H.li('KidL', now - 6e4)); await look(A); await sync(A); w.cc.kid.push(H.cc('Kid', now - 3e4)); w.delay['api.chess.com'] = 700;
+    await B.evaluate(() => { const r = Date.now, o = 31 * 6e4; Date.now = () => r() + o; document.dispatchEvent(new Event('visibilitychange')); });
+    await H.sleep(5000); await H.idle(B); w.delay = {}; await sync(B); await sync(A);
+    check('a device that is not signed in does not take games away', [await games(A), await games(B), hub(w, 'games')[0].games].every((g) => g.length === 10), [(await games(A)).length, (await games(B)).length, hub(w, 'games')[0].games.length]);
+  },
+  async 'storage cleared by the browser'({ br, url, w, now }) {
+    for (let i = 1; i < 6; i++) w.cc.kid.push(H.cc('Kid', now - i * D));
+    const { page, ctx } = await H.phone(br, w); await H.setLs(page, kid({ sync: KEY })); await page.goto(url); await look(page); await sync(page);
+    const n = () => [hub(w, 'games')[0] && hub(w, 'games')[0].games.length, hub(w, 'reviews').reduce((k, r) => k + r.order.length, 0), Object.keys(hub(w, 'history')[0]).length].join(), before = n();
+    await page.goto(new URL(url).origin + '/none'); await (await ctx.newCDPSession(page)).send('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'indexeddb' });
+    await page.goto(url); await H.idle(page); await H.sleep(2500); await H.idle(page);
+    check('storage that was cleared is filled again, not sent as empty', n() === before && (await games(page)).length === 5, before + ' -> ' + n());
+  },
+  async 'names'({ br, url, w, now }) {
+    w.cc.kid = [1, 2, 3, 4].map((i) => H.cc('Kid', now - i * D)); w.cc.newkid = [H.cc('NewKid', now - D, { speed: 'blitz' })];
+    const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page);
+    const as = async (name) => { await page.click('#gear'); await page.click('#change'); await page.fill('#cc', name); await page.click('#load'); await H.sleep(900); };
+    await as('Typoo'); const u = await page.evaluate(() => JSON.parse(localStorage.getItem('chesscoach.user')).cc);
+    check('a name that does not exist is not kept', u === 'Kid' && (await games(page)).length === 4, u);
+    await page.reload(); await H.idle(page); await as('NewKid');
+    check('another account never shows the games of the old one', (await games(page)).length === 0, (await games(page)).length);
+  },
+  async 'waiting for today'({ br, url, w, now }) {
+    w.li.kidl = [H.li('KidL', now - 2 * D), H.li('KidL', now - 3 * D)]; w.cc.kid = [H.cc('Kid', now - 40 * D, { speed: 'blitz' })]; w.months = []; for (let y = 2024; y < 2027; y++) for (let m = 1; m < 13; m++) w.months.push(y + '/' + String(m).padStart(2, '0'));
+    const { page } = await H.phone(br, w); await H.setLs(page, { user: { cc: 'Kid', li: 'KidL', max: '300', at: 1 }, lichess: { token: 'tok', name: 'KidL' }, guard: { on: true, limit: 8, first: true, salt: 'a', hash: 'b', at: 1 } });
+    await page.clock.install({ time: now }); await page.goto(url); await look(page); w.log.length = 0;
+    for (let i = 0; i < 5; i++) { await page.clock.fastForward(61000); await H.sleep(500); await H.idle(page); }
+    const n = w.log.filter((x) => /chess\.com/.test(x.u)).length; check('waiting for a game does not read the whole archive every minute', n > 0 && n <= 15, n + ' requests in 5 minutes');
+  },
+  async 'two windows'({ br, url, w, now }) {
+    w.cc.kid = [1, 2, 3].map((i) => H.cc('Kid', now - i * D));
+    const { page, ctx } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page); const p2 = await ctx.newPage(); await p2.goto(url); await H.idle(p2);
+    const solve = async (p, i) => {
+      await p.bringToFront(); await p.click('[data-tab=practise]'); await p.evaluate((k) => document.querySelectorAll('.tgame[data-focus]')[k].click(), i);
+      for (let k = 0; k < 2; k++) { const st = await p.evaluate(() => chessCoachDebug.now()); if (st.done) break; await p.click('#board [data-sq=' + st.goal.best.slice(0, 2) + ']'); await p.click('#board [data-sq=' + st.goal.best.slice(2, 4) + ']'); await H.sleep(2500); }
+    };
+    await solve(page, 0); await solve(p2, 1); const n = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('chesscoach.solved') || '{}')).length);
+    check('two windows do not wipe each other\'s puzzles', n === 2, n + ' of 2');
+  },
+  async 'a check that failed'({ br, url, w, now }) {
+    w.cc.kid = [1, 2, 3].map((i) => H.cc('Kid', now - i * D)); w.li.kidl = [H.li('KidL', now - 5 * D)];
+    const { page } = await H.phone(br, w); await H.setLs(page, { user: { cc: 'Kid', li: 'KidL', max: '300', at: 1 }, lichess: { token: 'tok', name: 'KidL' } }); await page.goto(url); await look(page);
+    const again = async () => { await page.evaluate(() => localStorage.setItem('chesscoach.checked', '0')); await page.reload(); await H.idle(page); await H.sleep(900); await H.idle(page); return H.bar(page); };
+    w.token = 'other'; const a = await again(); check('a refused sign-in is said', /Lichess wasn't checked/.test(a), a);
+    w.ccStatus = 503; w.liStatus = 503; const b = await again(); check('sites that are down are said', /could be reached/.test(b) || /wasn't checked/.test(b), b);
+  },
+  async 'one more player'({ br, url, w, now }) {
+    w.cc.kid = [1, 2].map((i) => H.cc('Kid', now - i * D)); const { page } = await H.phone(br, w); await H.setLs(page, kid({ sync: KEY })); await page.goto(url); await look(page);
+    page.on('dialog', (d) => d.accept('Second')); await page.click('#gear'); await page.click('[data-do=add]'); await H.sleep(3500); await H.idle(page);
+    check('a new player can fill in a name', await page.isVisible('#cc') && !/Bringing over/.test(await page.textContent('#tab-report')), await page.textContent('#tab-report'));
+  },
+  async 'the next day'({ br, url, w }) {
+    const T = Date.UTC(2026, 11, 27, 17); w.cc.kid = [0, 1, 2].map((i) => H.cc('Kid', T - i * D));
+    const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.clock.install({ time: T + 36e5 }); await page.goto(url); await look(page);
+    const day = () => page.textContent('#streak .sk-say'), one = await day(); await page.clock.setSystemTime(T + D); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await H.sleep(1200); await H.idle(page);
+    check('an app left open knows that it is another day', /done/.test(one) && !/done/.test(await day()), await day());
+  },
+  async 'offline'({ br, url, w, st, now }) {
+    w.cc.kid = [1, 2].map((i) => H.cc('Kid', now - i * D)); const { page } = await H.phone(br, w, '', { sw: true }); await page.goto(url); await page.waitForFunction(() => window.liChessStarted); await H.sleep(2000);
+    const on = async () => { await page.reload().catch(() => {}); await H.sleep(2000); return page.evaluate(() => !!window.liChessStarted).catch(() => false); };
+    st.hook = (p, q) => { q.socket.destroy(); return true; }; check('it opens without a signal after one visit', await on());
+    st.hook = (p, q, r) => { r.writeHead(503); r.end('no'); return true; }; check('and when its host is out of order', await on()); st.hook = null;
+  },
+  async 'slow down'({ br, url, w, now }) {
+    w.cc.kid = [H.cc('Kid', now - D)]; const { page } = await H.phone(br, w); await H.setLs(page, kid({ sync: KEY })); await page.goto(url); await look(page); await sync(page);
+    w.ghFail = () => ({ status: 403, headers: { 'retry-after': '60', 'x-ratelimit-remaining': '4000' } }); await sync(page);
+    const say = await page.textContent('#syncCard'); check('GitHub\'s "slow down" is not taken for a bad key', !/Make one with|can't reach li-chess/.test(say), say.slice(0, 160));
+  },
+  async 'Stop'({ br, url, w, now }) {
+    w.cc.kid = [H.cc('Kid', now - D)]; const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page); w.delay['api.chess.com'] = 8000;
+    await page.click('#newGo'); await H.sleep(500); await page.click('#newGo'); await H.sleep(1200);
+    check('Stop stops the loading too', await page.textContent('#newGo') !== 'Stop' && (await games(page)).length === 1, await H.bar(page));
+  },
+  async 'a way around the limit'({ br, url, w, now }) {
+    w.cc.kid = [1, 2, 3].map((i) => H.cc('Kid', now - i * D)); const guard = { on: true, limit: 8, first: true, salt: 'a', hash: 'b', at: 1 };
+    const { page } = await H.phone(br, w); await H.setLs(page, kid({ guard, players: { now: '', list: [{ id: '', name: 'Kid' }, { id: 'p2', name: 'Big' }] } })); await page.goto(url); await look(page);
+    const theirs = async () => { await page.evaluate(() => { document.getElementById('settings').hidden || document.getElementById('setDone').click(); document.querySelector('[data-tab=hunt]').click(); }); await H.sleep(700); return page.locator('[data-whose="Kid"]').count(); };
+    await page.click('#gear'); await page.click('[data-player=p2]'); await H.sleep(1500); await H.idle(page);
+    check('another player can\'t open caves that wait for today\'s game', await theirs() === 0);
+    await page.evaluate(() => localStorage.setItem('chesscoach.guard', '{"on":false,"at":2}')); await page.reload(); await H.idle(page);
+    check('and can when there is no limit', await theirs() === 1);
+    await page.evaluate((g) => { localStorage.setItem('chesscoach.guard', JSON.stringify(g)); const p = JSON.parse(localStorage.getItem('chesscoach.players')); p.now = ''; localStorage.setItem('chesscoach.players', JSON.stringify(p)); }, guard); await page.reload(); await H.idle(page);
+    page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Zed' : undefined)); await page.evaluate(() => { document.querySelector('[data-tab=report]').click(); document.getElementById('gear').click(); }); await page.evaluate(() => document.querySelector('[data-do=add]').click()); await H.sleep(1500); await H.idle(page);
+    check('a new player starts with the same limit', await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('chesscoach.players')); return p.list.length === 3 && JSON.parse(localStorage.getItem('chesscoach.guard@' + p.now)).on; }));
+  },
+  async 'judging moves'({ br, w, now }) {
+    const { s, st, url } = await H.serve({ real: true }), { page } = await H.phone(br, w); await page.goto(url); await H.idle(page);
+    const judge = (fen, best, uci, more) => page.evaluate(async ([fen, best, uci, more]) => { const { Chess } = await import('./vendor/chess.js'), c = new Chess(fen), side = fen.split(' ')[1] === 'w' ? 'white' : 'black'; c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4) }); return Promise.race([chessCoachDebug.judge({ fen, best, ...more }, side, c.fen()), new Promise((ok) => setTimeout(() => ok({ ok: 'no answer' }), 15000))]); }, [fen, best, uci, more]);
+    let once = 0; st.hook = (p, q, r) => { if (!/lite-single\.js$/.test(p) || once++) return false; r.writeHead(404); r.end('no'); return true; };
+    const M = ['1k6/1bp5/4Q3/2p3q1/Pp6/5P2/3r4/5K2 b - - 0 46', 'g5g2'], miss = { before: 100, mateMissed: true }, a = await judge(...M, 'b8a8', miss);
+    check('an engine that failed to start is started again', a.ok !== 'no answer' && once > 1, a.ok);
+    check('any move is not a checkmate found', a.ok === false && (await judge(...M, 'g5g2', miss)).ok === true, JSON.stringify(a));
+    const b = await judge('2k5/p1p5/2p4K/4q1P1/8/1P1r4/q5P1/8 b - - 0 44', 'a2g2', 'e5f6', miss); check('another checkmate that is as quick is right too', b.ok === true, JSON.stringify(b)); s.closeAllConnections(); s.close();
+  },
+  async 'names in the boxes'({ br, url, w, now }) {
+    w.li.kidl = [1, 2].map((i) => H.li('KidL', now - i * D)); w.cc.kid = [H.cc('Kid', now - D)]; const { page } = await H.phone(br, w); await H.setLs(page, { user: { cc: 'Kid', li: 'KidL', max: '300', at: 1 }, lichess: { token: 'tok', name: 'x' } }); await page.goto(url); await look(page);
+    await page.evaluate(() => { document.getElementById('li').value = ''; }); await look(page); const u = await page.evaluate(() => JSON.parse(localStorage.getItem('chesscoach.user')).li);
+    check('a check goes by the saved names, not by what is in the boxes', u === 'KidL' && (await games(page)).length === 3, u);
+  },
+  async 'one bad month'({ br, url, w, now }) {
+    for (let i = 0; i < 5; i++) w.cc.kid.push(H.cc('Kid', Date.UTC(2026, 7 + i, 10))); w.failMonth['2026/09'] = 500; const { page } = await H.phone(br, w); await page.goto(url); await H.idle(page);
+    if (!(await page.isVisible('#cc'))) await page.click('#gear'); await page.fill('#cc', 'Kid'); await page.click('#load'); await H.sleep(1500); await H.idle(page);
+    check('a month that always fails does not keep the rest away', (await games(page)).length === 4 && /2026-09/.test(await page.textContent('#loadStatus')), await page.textContent('#loadStatus'));
+  },
+  async 'counting again'({ br, url, w, now }) {
+    w.cc.kid = [1, 2, 3].map((i) => H.cc('Kid', now - i * D)); const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page);
+    await page.evaluate(() => new Promise((ok) => { const r = indexedDB.open('chesscoach', 1); r.onsuccess = () => { const t = r.result.transaction('kv', 'readwrite'), s = t.objectStore('kv'), q = s.get('reviews'); q.onsuccess = () => { let i = 0; for (const x of Object.values(q.result.items)) { delete x.tot.v; if (!i++) x.tot.w.brilliant = 99; } s.put(q.result, 'reviews'); }; t.oncomplete = () => { r.result.close(); ok(); }; }; }));
+    await page.reload(); await H.idle(page); await H.sleep(2500); const t = Object.values((await H.idbGet(page, 'reviews')).items).map((x) => [x.tot.v, x.tot.w.brilliant]);
+    check('older totals are counted again, once', t.length === 3 && t.every(([v, n]) => v === 2 && n < 99), JSON.stringify(t));
+  },
+  async 'a laptop without its engine'({ br, url, w, now }) {
+    w.cc.kid = [1, 2].map((i) => H.cc('Kid', now - i * D)); const { page } = await H.phone(br, w, '', { ctx: LAPTOP }); await H.setLs(page, kid({ engine: 'full' })); await page.goto(url); await look(page);
+    check('a laptop whose big engine is gone reviews with the small one', /(2|all) reviewed/.test(await H.bar(page)), await H.bar(page));
+  },
+  async 'an engine that never starts'({ br, url, w, st, now }) {
+    w.cc.kid = [H.cc('Kid', now - D)]; st.hook = (p, q, r) => { if (!/stockfish-19-single\.js$/.test(p)) return false; r.writeHead(200, { 'content-type': 'text/javascript' }); r.end('onmessage = () => {};'); return true; };
+    const { page } = await H.phone(br, w, '', { ctx: LAPTOP }); await H.setLs(page, kid()); await page.goto(url); await look(page);
+    await page.evaluate(async () => { const c = await caches.open('li-chess-engine'), f = await (await fetch('engine-full.js')).text(); await c.put('engine/stockfish-' + /version: '([^']+)'/.exec(f)[1] + '-full.wasm', new Response(new Blob(['x'], { type: 'application/wasm' }))); });
+    await page.reload(); await H.idle(page); await page.click('[data-tab=laptop]'); await H.sleep(800); await page.selectOption('#labDepth', { index: 1 }).catch(() => {}); await H.sleep(300); await page.click('#labGo'); await page.click('#labStop'); await H.sleep(1500);
+    check('Stop works while the engines are starting', await page.isVisible('#labGo') && !(await page.isVisible('#labStop').catch(() => false)));
+  },
+  async 'no room left'({ br, url, w, now }) {
+    w.cc.kid = [H.cc('Kid', now - D)]; const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page);
+    const had = await page.evaluate(() => { let n = 1 << 20, i = 0; while (n > 8) { try { localStorage.setItem('fill' + i++, 'x'.repeat(n)); } catch (e) { n >>= 1; } } return !!localStorage.getItem('chesscoach.analysis'); });
+    await page.click('[data-tab=practise]'); await page.evaluate(() => document.querySelector('.tgame[data-focus]').click());
+    for (let k = 0; k < 2; k++) { const s = await page.evaluate(() => chessCoachDebug.now()); if (s.done) break; await page.click('#board [data-sq=' + s.goal.best.slice(0, 2) + ']'); await page.click('#board [data-sq=' + s.goal.best.slice(2, 4) + ']'); await H.sleep(2500); }
+    const n = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('chesscoach.solved') || '{}')).length); check('a solved puzzle is kept when the storage is full', had && n === 1, n);
+  },
+};
+(async () => {
+  await H.load(); const br = await H.chromium.launch(), todo = Object.entries(tests).filter(([n]) => !only || n.includes(only));
+  const next = async () => { for (let t; (t = todo.shift());) {
+    const { s, st, url } = await H.serve(), w = H.world(); w.cc.kid = [];
+    try { await t[1]({ br, url, st, w, now: Date.now() }); } catch (e) { check(t[0] + ' came to a stop: ' + e.message.split('\n')[0], false); }
+    s.closeAllConnections(); s.close();
+  } };
+  await Promise.all([1, 2, 3, 4].map(next)); await br.close(); console.log(failed ? failed + ' FAILED' : 'All passed'); process.exit(failed ? 1 : 0);
+})();

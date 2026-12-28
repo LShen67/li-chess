@@ -1,10 +1,21 @@
 // A game in one or two sentences, written from the engine's results (no AI service): who won and how, then what decided
 // it. r is a finished review: played (chess.js moves), ev (evaluations), cls (labels), info (engine lines), meta.
 import { winOf } from './review.js';
+import { Chess } from './vendor/chess.js';
 
 const KIND = { blunder: 'a blunder', mistake: 'a mistake', miss: 'a missed chance', inaccuracy: 'an inaccuracy' };
 const HOW = { mate: () => ' by checkmate', resign: () => ' by resignation', time: () => ' on time', abandon: () => ' when the other player left' };
 const DRAW = { agreed: ' by agreement', repetition: ' by repetition', stalemate: ' by stalemate', material: ' with too few pieces left to win', '50 moves': ' by the 50-move rule' };
+
+// Lichess says only "draw", whichever kind it was, so the board has the last word
+function drawn(r, how) {
+  const c = new Chess(r.fens[r.fens.length - 1]), key = (f) => f.split(' ').slice(0, 4).join(' ');
+  if (c.isStalemate()) return 'stalemate';
+  if (c.isInsufficientMaterial()) return 'material';
+  if (how !== 'agreed') return how;
+  if (r.fens.filter((f) => key(f) === key(c.fen())).length >= 3) return 'repetition';
+  return +c.fen().split(' ')[4] >= 100 ? '50 moves' : how;
+}
 
 export function story(r, bestSan) {   // bestSan(i): the better move at move i, in ordinary notation
   const n = r.played.length, name = { w: r.meta.white || 'White', b: r.meta.black || 'Black' }, side = { w: 'White', b: 'Black' };
@@ -22,7 +33,7 @@ export function story(r, bestSan) {   // bestSan(i): the better move at move i, 
   const peak = (s, upTo) => { const a = win(s); let p = 0; for (let k = 0; k <= upTo; k++) if (a[k] > a[p]) p = k; return { ply: p, x: a[p] }; };
 
   if (!won) {
-    const first = (res === '1/2-1/2' ? name.w + ' and ' + name.b + ' drew in ' + moves + (moves === 1 ? ' move' : ' moves') + (DRAW[how] || '') : name.w + ' v ' + name.b + ', ' + moves + (moves === 1 ? ' move' : ' moves')) + op + '. ';
+    const first = (res === '1/2-1/2' ? name.w + ' and ' + name.b + ' drew in ' + moves + (moves === 1 ? ' move' : ' moves') + (DRAW[drawn(r, how)] || '') : name.w + ' v ' + name.b + ', ' + moves + (moves === 1 ? ' move' : ' moves')) + op + '. ';
     const a = peak('w', n), b = peak('b', n), s = a.x >= b.x ? 'w' : 'b', top = s === 'w' ? a : b;
     if (top.x < 70) return first + 'Neither side was ever clearly winning.';
     if (win(s)[n] >= 70) return first + side[s] + ' was still winning at the end (' + pct(win(s)[n]) + ').';

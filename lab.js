@@ -56,7 +56,7 @@ export function initLab(api) {
     $('labDepth').onchange = () => { put('depth', +$('labDepth').value); note = ''; draw(); };
     $('labHard').onchange = () => { put('hard', $('labHard').value); draw(); };
     $('labGo').onclick = start;
-    if ($('labGet')) $('labGet').onclick = () => { trouble = ''; draw(); fetchEngine(); };
+    if ($('labGet')) $('labGet').onclick = () => { trouble = ''; draw(); fetchEngine().then(background); };
     if (!timed && !bg && !kit.pace.takes(KIND, SMART, 1, 1)) { timed = true; kit.pace.time().then(() => { if (!run && $('labGo')) draw(); if (!bg) drawBg(); }); }   // a second or two of work, for the first estimates
     survey();
   }
@@ -68,6 +68,14 @@ export function initLab(api) {
     try { await downloadFull((x) => { if ($('labGetSay')) $('labGetSay').textContent = x < 1 ? 'Getting the full-strength engine: ' + Math.floor(x * 100) + '% of 99 MB' : 'Checking the engine…'; }, loading.signal); store.set('engine', 'full'); trouble = ''; } catch (e) { trouble = e instanceof TypeError ? 'The engine\'s download was interrupted.' : e.message; }
     loading = null;
     if ($('labDepth')) draw();
+  }
+
+  // A full engine, or null when Stop came first (one that won't start keeps trying for a minute and a half)
+  async function started(over) {
+    const coming = startFull(Engine); let look;
+    const e = await Promise.race([coming, new Promise((ok) => { look = setInterval(() => { if (over()) ok(null); }, 200); })]).finally(() => clearInterval(look));
+    if (!e) coming.then((late) => late.w.terminate(), () => {});
+    return e;
   }
 
   function drawRun() {
@@ -121,9 +129,9 @@ export function initLab(api) {
     const on = !!get('bgOn', false), size = teamSize(bgPower(), KIND), pick = (id, label, list) => '<label style="flex:1 1 240px">' + label + '<select id="' + id + '">' + list.map(([k, name, here]) => '<option value="' + k + '"' + (here ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></label>';
     box.innerHTML = '<div class="card" style="margin-top:14px"><h3>Long-term statistics</h3><p style="margin:0 0 12px">Older games, analysed quietly in the background for the monthly and quarterly charts. They never become puzzles or monsters.</p><div class="row" style="align-items:flex-end">' +
       pick('bgRange', 'How far back', RANGE.map((x) => [x[0], rangeName(x), x[0] === range()])) + pick('bgDepth', 'How deep', LOOKS.map((x) => [x[0], depthName(x), x[0] === bgDepth()])) + pick('bgPower', 'Power', powers().map((x) => [x[0], powerName(x), teamSize(x[0], KIND) === size])) +
-      '<button class="btn' + (on ? ' ghost' : '') + '" type="button" id="bgGo">' + (on ? 'Pause' : 'Start') + '</button></div><p class="note">' + ABOUT[bgDepth()] + '</p><p id="bgSay" aria-live="polite" style="margin:12px 0 0">' + esc((bgNote + ' ' + (on ? (bgNote ? '' : run ? 'Waiting for the deep analysis to finish.' : 'Starting…') : idle())).trim()) + '</p><div class="progress"' + (on ? '' : ' hidden') + '><i id="bgBar"></i></div>' + (bgAsk ? '<button class="btn" type="button" id="bgSign" style="margin-top:10px">Sign in with Lichess</button>' : '') + '</div>';
+      '<button class="btn' + (on ? ' ghost' : '') + '" type="button" id="bgGo">' + (on ? 'Pause' : 'Start') + '</button></div><p class="note">' + ABOUT[bgDepth()] + '</p><p id="bgSay" aria-live="polite" style="margin:12px 0 0">' + esc((bgNote + ' ' + (on ? (bgNote ? '' : run ? 'Waiting for the deep analysis to finish.' : plan && !plan.ready ? 'It starts when the full-strength engine is here.' : 'Starting…') : idle())).trim()) + '</p><div class="progress"' + (on ? '' : ' hidden') + '><i id="bgBar"></i></div>' + (bgAsk ? '<button class="btn" type="button" id="bgSign" style="margin-top:10px">Sign in with Lichess</button>' : '') + '</div>';
     for (const [id, key] of [['bgRange', 'range'], ['bgDepth', 'bgDepth'], ['bgPower', 'bgPower']]) $(id).onchange = async () => { put(key, $(id).value); bgNote = ''; await halt(); drawBg(); if (get('bgOn', false)) background(); else survey(); };   // finished games stay; it goes on in the new way
-    $('bgGo').onclick = async () => { const now = !get('bgOn', false); put('bgOn', now); bgNote = now ? '' : 'Paused. What is done stays.'; if (!now) await halt(); drawBg(); if (now) background(); };
+    $('bgGo').onclick = async () => { const now = !get('bgOn', false); put('bgOn', now); bgNote = now ? '' : 'Paused. What is done stays.'; drawBg(); if (bg && (!now || bg.stop)) { await halt(); if (!bg) drawBg(); } if (get('bgOn', false)) background(); };
     if ($('bgSign')) $('bgSign').onclick = () => api.signIn();
   }
   async function halt() { if (!bg) return; const mine = bg; mine.stop = true; for (const e of mine.team) e.stop(); await mine.done; }
@@ -138,7 +146,7 @@ export function initLab(api) {
       let old = await idb.get('old', p.id);
       if (!old || api.since(old.range) > from || Date.now() - old.at > 7 * 864e5) {
         drawBg('Finding ' + p.name + '\'s older games…', 0);
-        const { games, failed } = await api.older(p, from, (t) => drawBg('Finding ' + p.name + '\'s older games: ' + t));
+        const { games, failed } = await api.older(p, from, (t) => { if (stop && stop()) throw new Error('stopped'); drawBg('Finding ' + p.name + '\'s older games: ' + t); });   // a pause is heard at once, not after years of games
         if (failed) { missing = failed; const had = new Set(games.map((g) => g.id)); if (old) games.push(...old.games.filter((g) => !had.has(g.id))); }   // a site didn't answer: carry on with the rest, and ask again next time
         old = { at: failed ? 0 : Date.now(), range: r, games };
         await idb.set('old', old, p.id);
@@ -182,7 +190,7 @@ export function initLab(api) {
       left = found.left[depth].positions;
       const off = ({ g, was }) => { for (const [d] of LOOKS) if (d <= depth && !done(was, d)) { found.left[d].games--; found.left[d].positions -= g.moves.length + 1; } };   // one fewer to do
       const size = Math.min(teamSize(bgPower(), KIND), Math.max(1, count * 4));
-      for (let k = 0; k < size && count && !over(); k++) try { const e = await startFull(Engine); await e.ready; mine.team.push(e); } catch (e) { if (!mine.team.length) throw e; break; }
+      for (let k = 0; k < size && count && !over(); k++) try { const e = await started(over); if (!e) break; mine.team.push(e); } catch (e) { if (!mine.team.length) throw e; break; }
       const t0 = Date.now(), jobs = [], ask = kit.pace.patient(KIND, over);
       let open = 0, next = 0, told = 0;
       const tell = () => {
@@ -268,7 +276,7 @@ export function initLab(api) {
       }
       const n = Math.min(teamSize(hard(), kind), jobs.length);
       for (let k = 0; k < n && !over(); k++) {   // one after another: starting them together needs the most memory at once
-        try { const e = await startFull(Engine); await e.ready; mine.team.push(e); say('Starting the engines: ' + mine.team.length + ' of ' + n); } catch (e) { if (!mine.team.length) throw e; break; }   // no room for another: carry on with these
+        try { const e = await started(over); if (!e) break; mine.team.push(e); say('Starting the engines: ' + mine.team.length + ' of ' + n); } catch (e) { if (!mine.team.length) throw e; break; }   // no room for another: carry on with these
       }
       t0 = Date.now();
       const ask = kit.pace.patient(kind, over), finish = (r) => {

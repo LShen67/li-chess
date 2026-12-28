@@ -14,7 +14,7 @@ import { dayKey, daysOf, walk, streakStrip, streakPage, wakeNote, eventsOf, toge
 import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus, gameFirst, asleep } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
 import { led, takesBack } from './tactics.js';
-import { strength } from './pace.js';
+import { strength, KEEP, reviewDay } from './pace.js';
 import { initLab, isLaptop } from './lab.js';
 import { initSync, gatherProgress, gatherGames, mergeReviews, mergePeople, KEY_PAGE, APP, unknown } from './sync.js';
 import qrcode from './vendor/qrcode.js';
@@ -52,7 +52,11 @@ const changed = (k) => { if (sync && !quiet && SHARED.has(k)) sync.soon(); };
 const keyFor = (k, id = WHO) => (PERSONAL.has(k) && id ? k + '@' + id : k);
 const store = {
   get(k, d, id = WHO) { k = keyFor(k, id); try { const v = localStorage.getItem('chesscoach.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v, id = WHO) { changed(k); k = keyFor(k, id); try { localStorage.setItem('chesscoach.' + k, JSON.stringify(v)); } catch (e) { /* full or private mode */ } },
+  set(k, v, id = WHO) { changed(k); k = keyFor(k, id); const put = () => localStorage.setItem('chesscoach.' + k, JSON.stringify(v));
+    try { put(); } catch (e) {   // full, or private mode. The list of mistakes is by far the biggest thing here and can be made again from the reviews, so it gives way
+      const big = 'chesscoach.' + keyFor('analysis', id);
+      try { if (!/^analysis/.test(k)) { const old = localStorage.getItem(big); localStorage.removeItem(big); try { put(); } catch (x) { if (old) localStorage.setItem(big, old); throw x; } } } catch (x) { if (!store.full) { store.full = true; setTimeout(() => drawBar(), 0); } }
+    } },
 };
 // Games can be thousands of records, so they go in IndexedDB (falls back to memory)
 const idb = (() => {
@@ -170,9 +174,10 @@ function wanted(choice) {
   if (d.getDate() !== date) d.setDate(0);   // 31 May less three months is the end of February, not early March
   return { max: Infinity, since: d.getTime(), words: ' in the last ' + m[1] + ' months' };
 }
-async function loadChessCom(user, { max, since }, progress) {
+let flight = null;   // cancels the games on their way, when Stop is pressed
+async function loadChessCom(user, { max, since, skip }, progress) {   // skip: told of a month that can't be had, when the rest is still worth having
   const base = 'https://api.chess.com/pub/player/' + encodeURIComponent(user.toLowerCase());
-  const r = await fetch(base + '/games/archives');
+  const r = await fetch(base + '/games/archives', { signal: flight && flight.signal });
   if (r.status === 404) throw new Error('Chess.com has no player called "' + user + '"');
   if (!r.ok) throw new Error('Chess.com answered ' + r.status + '; try again later');
   const months = (await r.json()).archives || [];
@@ -181,8 +186,10 @@ async function loadChessCom(user, { max, since }, progress) {
     const [y, mo] = months[i].split('/').slice(-2).map(Number);
     if (Date.UTC(y, mo, 2) < since) break;   // that month ended before the time asked for (a day's grace for time zones)
     progress('Chess.com: ' + months[i].slice(-7).replace('/', '-') + ' (' + out.length + ' games so far)');
-    const m = await fetch(months[i]);
-    if (!m.ok) continue;
+    const m = await fetch(months[i], { signal: flight && flight.signal });
+    if (m.status === 404) continue;
+    if (!m.ok && skip) { skip('Chess.com didn\'t give the games of ' + months[i].slice(-7).replace('/', '-')); continue; }
+    if (!m.ok) throw new Error('Chess.com answered ' + m.status + '; try again later');   // never skip a month: later checks start from the newest game, so its games would stay missing
     const games = ((await m.json()).games || []).sort((a, b) => b.end_time - a.end_time);
     for (const g of games) {
       if (!SPEEDS.includes(g.time_class) || g.end_time * 1000 < since) continue;
@@ -195,7 +202,7 @@ async function loadChessCom(user, { max, since }, progress) {
 }
 
 async function loadLichess(user, want, progress) {
-  const r = await playerGames(user, want.since ? want : { max: want.max + Math.ceil(want.max / 4) + 5 }, SPEEDS);   // a few spare, to make up for the short ones
+  const r = await playerGames(user, want.since ? want : { max: want.max + Math.ceil(want.max / 4) + 5 }, SPEEDS, flight && flight.signal);   // a few spare, to make up for the short ones
   const out = [], reader = r.body.getReader(), dec = new TextDecoder();
   let buf = '';
   const take = (line) => { if (line.trim()) { const n = normLichess(JSON.parse(line), user); if (n && counts(n) && out.length < want.max) out.push(n); } };
@@ -249,7 +256,7 @@ function ratingChart(games, site) {
   for (const [k, v] of bySpeed) if (!main || v.length > bySpeed.get(main).length) main = k;
   const pts = (bySpeed.get(main) || []).filter((g) => g.myRating).sort((a, b) => a.date - b.date);
   if (pts.length < 3) return '';
-  const W = 600, H = 130, P = 22;
+  const W = Math.max(260, Math.min(600, window.innerWidth - 64)), H = 130, P = 22;   // as wide as it is shown on a phone, or its words are squashed
   const rs = pts.map((g) => g.myRating), lo = Math.min(...rs), hi = Math.max(...rs), t0 = pts[0].date, t1 = pts[pts.length - 1].date || t0 + 1;
   const x = (t) => P + (W - 2 * P) * (t - t0) / Math.max(1, t1 - t0), y = (r) => H - P - (H - 2 * P) * (r - lo) / Math.max(1, hi - lo);
   const d = pts.map((g, i) => (i ? 'L' : 'M') + x(g.date).toFixed(1) + ' ' + y(g.myRating).toFixed(1)).join(' ');
@@ -310,12 +317,14 @@ function renderReport(games) {
   const how = (res) => [...groupBy(games.filter((g) => g.result === res), (g) => g.how)].sort((a, b) => b[1].length - a[1].length).map(([k, v]) => k + ' ' + v.length).join(', ') || 'none';
   const lt = games.filter((g) => lowTime(g) === true), withClock = games.filter((g) => lowTime(g) !== null);
   h += '<div class="card"><h3>How games end</h3><table><tr><td>Wins</td><td>' + how('win') + '</td></tr><tr><td>Losses</td><td>' + how('loss') + '</td></tr><tr><td>Draws</td><td>' + how('draw') + '</td></tr></table>' +
-    (withClock.length ? '<p class="note">Short of time (under 10% of your clock) in ' + lt.length + ' of ' + withClock.length + ' timed games; you scored ' + pct(tally(lt).score) + ' in those.</p>' : '') + '</div>';
+    (withClock.length ? '<p class="note">Short of time (under 10% of your clock) in ' + lt.length + ' of ' + withClock.length + ' timed games' + (lt.length ? '; you scored ' + pct(tally(lt).score) + ' in those' : '') + '.</p>' : '') + '</div>';
   h += ratingCharts(games) + '</div>';
   const open = !!el.querySelector('.more[open]');
   setTimeout(drawLong, 0);
   setTimeout(drawStreak, 0); setTimeout(drawVideos, 0);
+  const lessons = $('vdUrl') && $('vdUrl').value ? $('videos') : null;   // a link being typed
   el.innerHTML = '<div id="streak"></div><div id="videos"></div><div id="focus"></div><h2>Recent games</h2><div class="card" id="recentGames"></div><div id="catch"></div><div id="trend"></div><div id="moments"></div><div id="versus"></div><details class="more"' + (open ? ' open' : '') + '><summary>More statistics</summary>' + h + '</details>';
+  if (lessons) $('videos').replaceWith(lessons);
   reviewsChanged();
 }
 const short = (g) => String(g.oppRating || 'unrated');   // the opponent's rating says enough; the name isn't needed
@@ -853,6 +862,9 @@ let pGave = false, pFilter = 'all';   // the chances missed, or those given away
 const inFilter = (p) => !!p.gave === pGave && (pFilter === 'all' || (pFilter === 'other' ? !p.t : p.t === pFilter));
 // Solved puzzles are put away, on every device, unless they are asked for (pSolved). pNow: the one on show
 let PUZZLES = [], pNow = null, pSolved = false, pState = null, checker = null;
+const reread = () => { for (const [k, o] of [['solved', SOLVED], ['monsters', MONSTERS], ['trophies', TROPHIES], ['analysis', ANALYSIS]]) Object.assign(o, store.get(k, {})); };   // another window of the app may have saved something
+window.addEventListener('storage', (e) => { if (/^chesscoach\.(solved|monsters|trophies|analysis)/.test(e.key || '')) reread(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) reread(); });
 const toDo = (p) => pSolved || !SOLVED[p.id];
 const SOLVED = store.get('solved', {}), MONSTERS = store.get('monsters', {}), TROPHIES = store.get('trophies', {});
 // Puzzles, monsters and the weekly target come from the latest fifty games; older games are for the statistics only
@@ -973,11 +985,26 @@ function moveBefore(id, games = GAMES) {
     return { from: m.from, to: m.to, san: m.san, fen };
   } catch (e) { return null; }
 }
+// Asks the checking engine. One that has died (a phone short of memory) never answers, so a new one is started and asked once more
+async function ask(fen, depth, again) {
+  const e = checker = checker || new Engine();
+  try { return await Promise.race([e.evaluate(fen, depth), e.died]); } catch (x) {
+    e.w.terminate(); if (checker === e) checker = null;
+    if (again) throw x;
+    return ask(fen, depth, true);
+  }
+}
 // Another move can be just as good as the engine's: ask Stockfish about the position after it
 async function judge(m, color, fenAfter) {
-  checker = checker || new Engine();
-  const look = async (fen) => { const r = endEval(fen) || await checker.evaluate(fen, DEPTH); return r.mate != null ? { mate: r.mate } : { cp: r.cp }; };
+  const look = async (fen) => { const r = endEval(fen) || await ask(fen, DEPTH); return r.mate != null ? { mate: r.mate } : { cp: r.cp }; };
   const mine = color === 'white' ? 'w' : 'b', me = m.danger ? (mine === 'w' ? 'b' : 'w') : mine, r = await look(fenAfter), w = winPct(r, me);
+  const mates = (e) => e.mate != null || Math.abs(e.cp) >= 1e5;   // or checkmate on the board
+  if (!m.danger && m.mateMissed && !mates(r)) {   // a checkmate was there to be found: a quiet move that merely stays far ahead isn't it, if the same look sees the mate after the best move
+    const b = new Chess(m.fen);
+    b.move({ from: m.best.slice(0, 2), to: m.best.slice(2, 4), promotion: m.best[4] });
+    const top = await look(b.fen());
+    if (mates(top)) { const far = await ask(fenAfter, DEPTH + 8); return { w, ok: far.mate != null && winPct({ mate: far.mate }, me) === 100 && Math.abs(far.mate) <= Math.abs(top.mate || 0) + 1 }; }   // another mate about as quick, only harder to see, is as good
+  }
   if (!m.danger) return { w, ok: w >= Math.min(m.before, 99) - 5 || (m.mateMissed && w === 100) };
   // What was given away has to be found: once a side is winning, any quiet move keeps its winning chances, so this one must
   // be worth about as much as the best, to within a pawn, both looked at equally deep. close: good for them, but not the best
@@ -989,13 +1016,12 @@ async function judge(m, color, fenAfter) {
 // What comes after a good move: the other side's best answer, and then the best move for this player again. Null if the
 // game is over by then, or only one move is possible, so there is nothing to find.
 async function follow(color, fen) {
-  checker = checker || new Engine();
   if (endEval(fen)) return null;
-  const me = color === 'white' ? 'w' : 'b', c = new Chess(fen), r = await checker.evaluate(fen, DEPTH + 4);
+  const me = color === 'white' ? 'w' : 'b', c = new Chess(fen), r = await ask(fen, DEPTH + 4);
   if (!r.best) return null;
   const m = c.move({ from: r.best.slice(0, 2), to: r.best.slice(2, 4), promotion: r.best[4] }), at = c.fen();
   if (endEval(at) || c.moves().length < 2) return null;
-  const n = await checker.evaluate(at, DEPTH + 4);
+  const n = await ask(at, DEPTH + 4);
   if (!n.best) return null;
   const w = winPct(n.mate != null ? { mate: n.mate } : { cp: n.cp }, me);
   return { fen: at, reply: { from: m.from, to: m.to, san: m.san }, best: n.best, before: Math.round(w), mateMissed: n.mate != null && w === 100 };
@@ -1019,7 +1045,11 @@ async function tapSquare(sq) {
     }
     say('Checking…', '');
     s.wait = true;
-    const { w, ok, close } = await judge(g, s.p.g.color, fenAfter);
+    let seenAs = null;
+    try { seenAs = await judge(g, s.p.g.color, fenAfter); } catch (e) { /* no engine */ }
+    if (pState === s && !seenAs) { s.wait = false; say('The engine couldn\'t check that move. Try again.', ''); return again(); }
+    if (!seenAs) return;
+    const { w, ok, close } = seenAs;
     if (pState !== s) return;   // another puzzle was opened meanwhile
     s.wait = false;
     if (ok) return g.danger ? seen(s, done) : solved('Correct! ' + done.san + ' is as good as the engine\'s move.');
@@ -1072,7 +1102,8 @@ try {
     open: async (text) => { const wrong = await checkPassword(text); if (!wrong) { store.set('run', opened(store.get('run', null) || {}, Date.now(), dayKey(Date.now()))); drawPeople(); drawLimit(); } return wrong; } },
     gate: { asleep: () => sleeping(), looking: () => !!checking, blind: () => { const u = store.get('user', null); return !u || (!u.cc && !signedIn()); } },   // blind: this device isn't signed in to Lichess, so it can't see new games itself   // today's game first: the caves wait for it
     $, esc, store, boardHtml, judge, follow, before: moveBefore, caught: MONSTERS,
-    family: async () => (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id); return { name: p.name, games: g && g.games ? g.games.filter(counts) : [], analysis: store.get('analysis', {}, p.id) }; }))).filter((p) => p.games.some((g) => p.analysis[g.id])), trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, recent: recentOnly, search: () => analyseRecent(20), setup: () => { openTab('report'); openSettings(true); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
+    // The others' monsters. While somebody's own caves are closed, or wait for their game of the day, nobody else opens them either
+    family: async () => (await Promise.all(people.list.filter((p) => p.id !== WHO).map(async (p) => { const g = await idb.get('games', p.id), gu = store.get('guard', null, p.id), run = store.get('run', null, p.id), day = dayKey(Date.now()); return { shut: closed(gu, run) || asleep(gu, run, !!(g && g.games && g.games.some((x) => dayKey(x.date) === day)), day), name: p.name, games: g && g.games ? g.games.filter(counts) : [], analysis: store.get('analysis', {}, p.id) }; }))).filter((p) => !p.shut && p.games.some((g) => p.analysis[g.id])), trophies: TROPHIES, games: () => GAMES, analysis: () => ANALYSIS, busy: () => running, recent: recentOnly, search: () => analyseRecent(20), setup: () => { openTab('report'); openSettings(true); showSetup(true); }, leave: () => { store.set('tab', 'report'); openTab('report'); window.scrollTo(0, 0); },
     name: () => { const n = (people.list.find((p) => p.id === WHO) || {}).name || ''; return /^Player 1$/.test(n) ? '' : n; },
     videos: { count: () => listOf(store.get('videos', {})).length, left: () => listOf(store.get('videos', {})).filter((v) => !v.seen).length, page: () => videoPage(store.get('videos', {}), esc), seen: (id) => setVideo(id, (v) => v && { ...v, seen: v.seen ? 0 : Date.now() }) },   // lessons to watch
     wake: {   // the day's game has come in: once a day on each device, the monsters wake up with a fanfare
@@ -1102,8 +1133,8 @@ function summary(at) {
 const accounts = (text) => { const seen = new Set(); return String(text || '').split(/[\s,;]+/).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())); };
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 async function loadGames(quiet) {   // quiet: only fetch what is newer than the games already here; returns what went wrong
-  for (const id of ['cc', 'li']) $(id).value = accounts($(id).value).join(', ');
-  const cc = $('cc').value.trim(), li = $('li').value.trim(), max = $('max').value, want = wanted(max);
+  if (!quiet) for (const id of ['cc', 'li']) $(id).value = accounts($(id).value).join(', ');
+  const kept = quiet && store.get('user', null), cc = kept ? kept.cc || '' : $('cc').value.trim(), li = kept ? kept.li || '' : $('li').value.trim(), max = kept ? String(kept.max || 300) : $('max').value, want = wanted(max);   // by itself it goes by the names that were saved: something half typed may be in the boxes
   if (!cc && !li) { $('loadStatus').textContent = 'Type at least one username.'; return []; }
   const was = store.get('user', null);
   if (!quiet || !was || was.cc !== cc || was.li !== li) store.set('user', { cc, li, max, at: Date.now() });
@@ -1111,12 +1142,16 @@ async function loadGames(quiet) {   // quiet: only fetch what is newer than the 
   const say2 = (t) => { $('loadStatus').textContent = t; if (checking) drawBar(t + '…'); };
   $('liSign').hidden = true;
   const before = await idb.get('games'), got = before && before.games ? before.games.filter((g) => played(g) && counts(g)) : [], problems = [];
-  let fresh = 0;
+  const mine = flight = new AbortController();
+  let fresh = 0, slip = false;
   const jobs = [...accounts(cc).map((u) => ['Chess.com', loadChessCom, u]), ...accounts(li).map((u) => ['Lichess', loadLichess, u])];
   for (const [name, fn, user] of jobs) {   // one at a time, as both sites ask
     try {
       const here = quiet && before && before.games ? before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user)) : [];
-      const list = await fn(user, here.length ? { max: Infinity, since: Math.max(...here.map((g) => g.date)) - 6e4 } : want, say2);
+      const none = store.get('none', {}), k = name + ':' + user.toLowerCase() + ':' + max, asked = Date.now(); let skipped = false;   // an account that had no such games at all: from then on, only what is newer
+      const list = await fn(user, here.length ? { max: Infinity, since: Math.max(...here.map((g) => g.date)) - 6e4 } : quiet && none[k] ? { max: Infinity, since: none[k] - 864e5 } : { ...want, skip: (why) => { problems.push(why); skipped = true; } }, say2);
+      if (skipped && before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && counts(g)));
+      if (!list.length && !here.length && !skipped) store.set('none', { ...store.get('none', {}), [k]: none[k] || asked });
       for (const g of list) g.me = user;
       got.push(...list, ...here.filter(counts));
       fresh += list.length + here.length;
@@ -1125,7 +1160,8 @@ async function loadGames(quiet) {   // quiet: only fetch what is newer than the 
       if (before && before.games) got.push(...before.games.filter((g) => g.src === name && same(g.me || (name === 'Lichess' ? before.li : before.cc), user) && counts(g)));
       if (e instanceof NeedsSignIn) { $('liSign').hidden = false; account(); }
       // a network or security block (no answer at all) shows up as a TypeError from fetch
-      const why = e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message;
+      const why = mine.signal.aborted ? 'Stopped before all games were in' : e instanceof TypeError ? name + ' couldn\'t be reached from this browser just now (no connection, or it\'s blocking this network); try again later' : e.message;
+      if (/has no player called/.test(why) && !(was && accounts(name === 'Lichess' ? was.li : was.cc).some((x) => same(x, user)))) slip = true;   // a new name that nobody has
       if (!problems.includes(why)) problems.push(why);
     }
   }
@@ -1137,7 +1173,14 @@ async function loadGames(quiet) {   // quiet: only fetch what is newer than the 
       store.set('topped', Date.now());
     } catch (e) { console.warn('Older games didn\'t come this time', e); }   // what is here will do; it asks again next time
   }
+  if (flight === mine) flight = null;   // a Stop later on is not for what is fetched after this
+  const now = await idb.get('games');   // sync may have brought games meanwhile
+  if (now && now.games && now.at !== (before || {}).at) got.push(...now.games.filter((g) => counts(g) && (played(g) || jobs.some(([name, , user]) => name === g.src && same(g.me, user)))));
   $('load').disabled = false;
+  if (!quiet && was && (was.cc !== cc || was.li !== li)) {
+    if (slip) store.set('user', { ...was, at: Date.now() });   // a slip of the finger: the old names stay
+    else if (!fresh && !problems.length) { GAMES = newest(); await idb.set('games', { games: GAMES, at: Date.now(), cc, li }); showAll(); drawBar(''); }   // the games of the old names are not this one's
+  }
   if (!fresh) { say2(problems.join('. ') || 'No rapid or classical games of more than 10 moves found' + want.words + '.'); return problems; }
   const next = newest().filter((g, i) => played(g) || (want.since ? i < LATEST || g.date >= want.since : i < want.max));
   if (quiet && next.length === GAMES.length && next.every((g, i) => g.id === GAMES[i].id)) return problems;   // nothing new: nothing to save or draw
@@ -1154,12 +1197,13 @@ async function loadGames(quiet) {   // quiet: only fetch what is newer than the 
 
 let checking = null;
 const settled = async () => { while (taking) await new Promise((ok) => setTimeout(ok, 60)); };
-const unreviewed = async (list) => { const all = (await idb.get('reviews')) || { order: [], items: {} }, find = review.finder(all); return list.filter((g) => !find(g)); };
+const unreviewed = async (list) => { const all = (await idb.get('reviews')) || { order: [], items: {} }, find = review.finder(all), last = all.order.length >= KEEP ? all.order.map((id) => reviewDay(all.items[id])).sort()[0] : ''; return list.filter((g) => !find(g) && new Date(g.date).toISOString().slice(0, 10) > last); };   // older than all that are kept: there is no room for its review
 async function drawBar(text, share) {
   const bar = $('newBar'), u = store.get('user', null);
   bar.hidden = !GAMES.length && !(u && (u.cc || u.li));
   bar.classList.toggle('going', !!checking);
   $('newGo').textContent = checking ? 'Stop' : 'Check new games';
+  if (store.full && !checking) text = 'This browser has no room left, so what is new isn\'t being saved on this device.';
   if (share != null) $('newDone').style.width = Math.round(share * 100) + '%';
   if (text != null) { $('newSay').textContent = text; return; }
   if (checking || !GAMES.length || !review) return;
@@ -1187,9 +1231,9 @@ async function checkNew(auto) {
     left = (await unreviewed(GAMES)).length;
     const born = hunt ? hunt.hiding().filter((id) => !hid.has(id)).length : 0, some = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
     checking = null;
-    const words = [had.size && fresh ? some(fresh, 'new game') : had.size ? 'No new games' : many(GAMES.length), n ? n + ' reviewed' : '', born ? some(born, 'new monster') : '', left ? left + ' still to review' : ''].filter(Boolean).join(', ') + '.';
+    const words = [had.size && fresh ? some(fresh, 'new game') : had.size ? (problems.length ? '' : 'No new games') : many(GAMES.length), n ? n + ' reviewed' : '', born ? some(born, 'new monster') : '', left ? left + ' still to review' : ''].filter(Boolean).join(', ');
     if (hunt && born && (fresh || n)) hunt.news(born);
-    drawBar(problems.length && !(auto && !fresh && !n) ? problems.join('. ') + '. ' + words : words, 1);
+    drawBar(problems.length && auto && !fresh && !n ? (mine.stop ? 'Stopped.' : $('liSign').hidden ? 'Not every site could be reached just now.' : 'Lichess wasn\'t checked: this device needs a sign-in (settings).') + (left ? ' ' + left + ' still to review.' : '') : [...problems, words].filter(Boolean).join('. ') + '.', 1);
   } catch (e) { console.error(e); checking = null; drawBar('That didn\'t work. Try again in a minute.', 0); }
 }
 function autoCheck() {   // on opening the app, or coming back to it, at most every half an hour (five minutes until today's game is in)
@@ -1266,6 +1310,8 @@ $('players').onclick = $('playerActs').onclick = async (e) => {
     if (!name || (busy() && !confirm('Games are still being checked. Add a player and stop? What is finished stays saved.'))) return;
     if (people.list.some((p) => sameName(p.name, name))) { alert('There is already a player called ' + name + '.'); return; }
     const id = 'p' + Date.now().toString(36);
+    const guard = store.get('guard', null);
+    if (guard && guard.on) store.set('guard', { ...guard, at: Date.now() }, id);   // a new player starts with the same limit and password: adding one is no way around it
     people.list.push({ id, name, sid: id + Math.random().toString(36).slice(2, 8), nameAt: Date.now() });
     people.now = id;
     savePeople();
@@ -1317,7 +1363,7 @@ function drawLimit() {
   const name = esc(me ? me.name : 'This player'), pick = '<label style="min-width:150px">Close the caves after<select id="liN">' + [5, 8, 10, 15, 20].map((n) => '<option value="' + n + '"' + (n === ((g && g.limit) || 8) ? ' selected' : '') + '>' + n + ' monsters</option>').join('') + '</select></label>', field = (id, text) => '<label style="min-width:150px">' + text + '<input id="' + id + '" type="password" autocomplete="off" maxlength="40"></label>';
   box.innerHTML = '<h3>Hunt limit for ' + name + '</h3>' + (g && g.on
     ? '<p style="margin:0 0 6px">On. After ' + g.limit + ' monsters in one go the caves close, and only your password opens them.' + (closed(g, run) ? ' <b>They are closed now.</b>' : '') + '</p><p style="margin:0 0 10px"><b>Today\'s game first: ' + (gameFirst(g) ? 'on' : 'off') + '.</b> ' + (gameFirst(g) ? 'Each day the caves stay shut until ' + name + ' has played a game' + (sleeping() ? '. <b>They are waiting for today\'s game now.</b>' : '.') : 'The hunt is open before the day\'s game.') + '</p><div class="row" style="align-items:flex-end">' + field('liOld', 'Your password') + (closed(g, run) || sleeping() ? '<button class="btn" type="button" data-limit="open">Open the caves' + (sleeping() ? ' for today' : '') + '</button>' : '') + '<button class="btn ghost" type="button" data-limit="first">' + (gameFirst(g) ? 'Hunt without a game first' : 'Today\'s game first') + '</button><button class="btn ghost" type="button" data-limit="off">Turn off the limit</button></div>'
-    : '<p style="margin:0 0 10px">After this many monsters in one go the caves close, until you type a password. Choose one ' + name + ' won\'t guess, and not one you use anywhere else.</p><div class="row" style="align-items:flex-end">' + pick + field('liNew', 'New password') + field('liTwo', 'Again') + '<button class="btn" type="button" data-limit="on">Turn on</button></div><label class="check" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="liFirst" checked> Today\'s game first: the caves stay shut each day until ' + name + ' has played a game</label>') +
+    : '<p style="margin:0 0 10px">After this many monsters in one go the caves close, until you type a password. Choose one ' + name + ' won\'t guess, and not one you use anywhere else.</p><div class="row" style="align-items:flex-end">' + pick + field('liNew', 'New password') + field('liTwo', 'Again') + '<button class="btn" type="button" data-limit="on">Turn on</button></div><label class="check" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="liFirst" checked style="width:20px;height:20px;margin:0;flex:none"> Today\'s game first: the caves stay shut each day until ' + name + ' has played a game</label>') +
     '<p class="note" id="liSay" aria-live="polite"></p>';
 }
 $('limitCard').onclick = async (e) => {
@@ -1346,6 +1392,7 @@ $('limitCard').onclick = async (e) => {
 const newSid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const blank = async (p) => !store.get('user', null, p.id) && !Object.keys(store.get('monsters', {}, p.id) || {}).length && !(await idb.get('games', p.id)) && !(await idb.get('reviews', p.id));
 let moved = false;
+const editing = () => { const u = store.get('user', null) || {}; return !$('settings').hidden && !$('setupCard').hidden && (accounts($('cc').value).join() !== accounts(u.cc).join() || accounts($('li').value).join() !== accounts(u.li).join() || $('max').value !== String(u.max || 300)); };   // usernames being typed
 function known(list) {   // these players, as sync.js wants them; acc is every account they have used, to recognise them by
   for (const p of list) {
     const u = store.get('user', null, p.id) || {};
@@ -1415,9 +1462,10 @@ sync = initSync({
   progress: (id) => ({ ...store.get('extra', {}, id), ...(id === WHO ? { user: store.get('user', null), solved: { ...SOLVED }, analysis: { ...ANALYSIS }, monsters: { ...MONSTERS }, trophies: { ...TROPHIES }, focus: store.get('focus', null), gold: store.get('gold', {}), guard: store.get('guard', null), run: store.get('run', null), streak: store.get('streak', null), videos: store.get('videos', {}) } : { user: store.get('user', null, id), solved: store.get('solved', {}, id), analysis: store.get('analysis', {}, id), monsters: store.get('monsters', {}, id), trophies: store.get('trophies', {}, id), focus: store.get('focus', null, id), gold: store.get('gold', {}, id), guard: store.get('guard', null, id), run: store.get('run', null, id), streak: store.get('streak', null, id), videos: store.get('videos', {}, id) }) }),
   setProgress(id, x, merge) {
     const all = merge(sync.api.progress(id), x);   // something may have been added here while the other device's was arriving
+    const typing = id === WHO && editing();
     quiet = true;
     if (Object.keys(unknown(all)).length) store.set('extra', unknown(all), id);   // saved by a newer version: passed on untouched
-    if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); Object.assign(TROPHIES, all.trophies); if (all.user) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
+    if (id === WHO) { Object.assign(SOLVED, all.solved); Object.assign(ANALYSIS, all.analysis); Object.assign(MONSTERS, all.monsters); Object.assign(TROPHIES, all.trophies); if (all.user && !typing) { $('cc').value = all.user.cc || ''; $('li').value = all.user.li || ''; $('max').value = String(all.user.max || 300); } }
     for (const k of ['user', 'solved', 'analysis', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'videos']) if (all[k]) store.set(k, all[k], id);
     quiet = false;
     if (id === WHO) { redraw(); drawPeople(); drawLimit(); } else if (hunt) hunt.family();
@@ -1426,9 +1474,10 @@ sync = initSync({
   async setGames(id, x, merge) {
     let all = null;
     quiet = true; const saved = idb.update('games', (now) => (all = merge(now, x)), id); quiet = false; await saved;
+    if (id !== WHO && hunt) hunt.family();   // their game of the day may have come in
     if (id !== WHO || !all) return;
     GAMES = all.games.filter(counts);
-    if (GAMES.length) showSetup(false, summary(all.at));
+    if (GAMES.length && !editing()) showSetup(false, summary(all.at));
     redraw();
   },
   history: async (id) => (await idb.get('history', id)) || {},
@@ -1453,7 +1502,7 @@ if (isLaptop() && review) {   // a computer: offer its full power
       let failed = null;
       for (const [fn, names] of [[loadLichess, accounts(u.li)], [loadChessCom, accounts(u.cc)]]) for (const name of names) {
         let list = [];
-        try { list = await fn(name, { max: Infinity, since }, progress); } catch (e) { failed = e instanceof NeedsSignIn || !failed ? e : failed; }
+        try { list = await fn(name, { max: Infinity, since, skip: (why) => { failed = failed || new Error(why); } }, progress); } catch (e) { failed = e instanceof NeedsSignIn || !failed ? e : failed; }
         for (const g of list) { if (first.has(g.id) || ids.has(g.id)) continue; ids.add(g.id); got.push({ src: g.src, id: g.id, url: g.url, date: g.date, color: g.color, myRating: g.myRating, oppRating: g.oppRating, opp: g.opp, result: g.result, how: g.how, speed: g.speed, opening: g.opening, openingFull: g.openingFull, moves: g.moves, clocks: g.clocks, base: g.base, inc: g.inc, me: name }); }
       }
       return { games: got.sort((x, y) => y.date - x.date), failed };
@@ -1502,9 +1551,11 @@ function account() {
 $('liSign').onclick = () => { $('loadStatus').textContent = 'Opening Lichess…'; signIn({ load: true }); };
 $('liOut').onclick = async () => { await signOut(); account(); $('loadStatus').textContent = 'Signed out of Lichess.'; };
 $('load').onclick = () => loadGames();
-$('newGo').onclick = () => { if (checking) { checking.stop = true; if (review) review.stop(); } else checkNew(false); };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) autoCheck(); });
-setInterval(() => { if (sleeping()) autoCheck(); }, 6e4);   // while the hunt waits for today's game, keep looking for it
+$('newGo').onclick = () => { if (checking) { checking.stop = true; if (flight) flight.abort(); if (review) review.stop(); } else checkNew(false); };
+let shownDay = dayKey(Date.now());
+const newDay = () => { const k = dayKey(Date.now()); if (k === shownDay) return; shownDay = k; drawStreak(); drawFocus(); if (hunt) { hunt.draw(); hunt.family(); } };   // the app can stay open for days
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { newDay(); autoCheck(); } });
+setInterval(() => { newDay(); if (sleeping()) autoCheck(); }, 6e4);   // while the hunt waits for today's game, keep looking for it
 $('change').onclick = () => showSetup(true);
 for (const id of ['cc', 'li']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') loadGames(); });
 drawPeople();
@@ -1538,6 +1589,7 @@ if ($('tab-' + lastTab) && (lastTab !== 'laptop' || lab)) openTab(lastTab);
     drawSync();
     if (GAMES.length) openSettings(false);   // everything has arrived: on to the games
   } else if (sync.on()) await Promise.race([sync.now(), new Promise((ok) => setTimeout(ok, 12000))]);   // the other devices may have the new games already
+  if (!GAMES.length && !store.get('user', null) && sync.on() && $('settings').hidden) { $('tab-report').innerHTML = '<p class="empty">Enter a Chess.com or Lichess username in the settings, and tap <b>Load my games</b>.</p>'; openSettings(true); showSetup(true); }   // a new player: there is nothing to bring over
   const back = await finishSignIn();   // returning from Lichess's sign-in page
   if (back) {
     account();
@@ -1560,4 +1612,7 @@ $('install').onclick = async () => {
 };
 started = window.liChessStarted = true;
 if (/couldn't start/.test($('loadStatus').textContent)) $('loadStatus').textContent = '';
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});   // offline support
+if ('serviceWorker' in navigator) {
+  if (!navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { for (const u of new Set([location.origin + location.pathname, ...performance.getEntriesByType('resource').map((x) => x.name).filter((x) => x.startsWith(new URL('./', location.href).href))])) fetch(u).catch(() => {}); }, { once: true });   // what came before it was ready is fetched again, to be kept
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}   // offline support

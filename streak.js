@@ -118,7 +118,7 @@ export function walk(log, today, from, also = {}) {
     const n = log[k] || 0;
     if (n) {
       s.run++; s.games += n;
-      if (from && k >= from && s.run % EVERY === 0 && s.shields < HOLD) s.shields++;
+      if (from && k >= from && s.run % EVERY === 0 && s.shields < HOLD) { s.shields++; s.newShield = k === today; }
       const m = k.slice(0, 7); month[m] = (month[m] || 0) + 1;
       if (n > s.most) { s.most = n; s.mostDay = k; }
       if (from && k >= from) {
@@ -174,7 +174,7 @@ export function streakStrip(s, log, today, fresh, extra, nudge) {
 export function wakeNote(s, fresh, extra) {
   return '<p class="wk-run"><span aria-hidden="true">🔥</span> <b>' + days(s.run) + ' in a row!</b></p>' +
     (fresh.length ? '<div class="wk-medals">' + fresh.map((m) => '<div class="wk-m"><span class="sk-b">' + medalArt(m) + '</span><b>New medal!</b><span>' + m.name + '</span></div>').join('') + '</div>' : '') +
-    (s.run && s.run % EVERY === 0 && s.shields ? '<p>🛡️ You won a shield! It saves your run if you miss a day.</p>' : '') + (extra ? '<p>🎁 One extra monster for you today!</p>' : '');
+    (s.newShield ? '<p>🛡️ You won a shield! It saves your run if you miss a day.</p>' : '') + (extra ? '<p>🎁 One extra monster for you today!</p>' : '');
 }
 // The whole page: the run, this week, shields, medals, records, the month, and the family
 // o: { fresh: medals not yet shown, family: [{ name, s }], open: whether the cabinet starts open, link: whether to offer Lichess }
