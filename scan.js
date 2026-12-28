@@ -32,9 +32,9 @@ export function wrong(cells, black, turn) {
   if (!g.moves().length) return g.isCheck() ? 'This is already checkmate.' : 'This is already a draw: ' + (turn === 'w' ? 'White' : 'Black') + ' has no moves.';
   return '';
 }
-// Whose move is it? A mark beside the diagram says so; otherwise the side it is drawn from. Never the side that could take the king
+// Whose move is it? White's, unless a mark beside the diagram says otherwise. Never the side that could take the king
 export function whoMoves(cells, black, mark) {
-  const first = mark || (black ? 'b' : 'w'), second = first === 'w' ? 'b' : 'w', bad = (t) => /in check, so/.test(wrong(cells, black, t));
+  const first = mark || 'w', second = first === 'w' ? 'b' : 'w', bad = (t) => /in check, so/.test(wrong(cells, black, t));
   return bad(first) && !bad(second) ? second : first;
 }
 
@@ -221,7 +221,7 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
       '<button type="button" class="sc-none' + (sel >= 0 && !cells[sel] ? ' on' : '') + '" data-put=""' + (sel < 0 ? ' disabled' : '') + '>Empty</button>';
     for (const b of box.querySelectorAll('[data-turn]')) b.setAttribute('aria-pressed', b.getAttribute('data-turn') === turn);
     for (const b of box.querySelectorAll('[data-side]')) b.setAttribute('aria-pressed', (b.getAttribute('data-side') === 'b') === black);
-    $('scWhy').textContent = chosen ? '' : mark === turn ? 'Read from the circle beside the board.' : wrong(cells, black, turn === 'w' ? 'b' : 'w').includes('in check, so') ? 'It can only be ' + (turn === 'w' ? 'White' : 'Black') + ': that king is in check.' : 'Nothing beside the board says so: please choose.';
+    $('scWhy').textContent = chosen ? '' : mark === turn ? 'Read from the circle beside the board.' : wrong(cells, black, turn === 'w' ? 'b' : 'w').includes('in check, so') ? 'It can only be ' + (turn === 'w' ? 'White' : 'Black') + ': that king is in check.' : 'White, unless you choose Black.';
     $('scWhy').hidden = chosen;
     const why = wrong(cells, black, turn);
     $('scWrong').textContent = why; $('scWrong').hidden = !why;

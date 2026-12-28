@@ -1091,7 +1091,7 @@ function solved(text) {
 let review = null, scan = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, laptop: isLaptop(), games: () => GAMES, short, other: (t) => scan.other(t), scanning: () => !!scan && scan.scanning(), shown: () => { if (scan) scan.hide(); }, saved: reviewsChanged, said: (text, share) => { if (checking) drawBar(text, share); } }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null, lab = null;
-try { scan = initScan({ $, open: (fen, black) => { review.openPosition(fen, black); $('rvOut').scrollIntoView(); }, cover: (on) => { $('rvOut').hidden = on || !review.state(); $('rvSetup').classList.toggle('folded', on || !!review.state()); } }); $('scBack').onclick = () => scan.back(); } catch (e) { console.error(e); freshPage(); }   // a puzzle from paper
+try { scan = initScan({ $, open: (fen, black) => { review.openPosition(fen, black); $('rvOut').scrollIntoView(); }, cover: (on) => { if (on) review.pause(); $('rvOut').hidden = on || !review.state(); $('rvSetup').classList.toggle('folded', on || !!review.state()); } }); $('scBack').onclick = () => scan.back(); } catch (e) { console.error(e); freshPage(); }   // a puzzle from paper
 try {
   hunt = initHunt({ gold: {   // this week's three golden monsters: the puzzles of the weekly target
     now: () => { const f = store.get('focus', null); return f && f.v === 2 && f.week === weekOf(Date.now()) && TARGETS[f.theme] ? { week: f.week, theme: f.theme, ids: f.ids, got: (store.get('gold', {})[f.week] || { got: {} }).got } : null; },

@@ -445,7 +445,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvStop').hidden = true;
     stayAwake(false);
     stopDeep();
-    if (R) r.arrow = R.arrow;   // as the button says
+    if (R && !r.alone) r.arrow = R.arrow;   // as the button says
     R = r;
     if (!byItself && api.shown) api.shown();
     $('rvOut').hidden = !!byItself && scanning();
@@ -453,20 +453,21 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     draw();
   }
   // A position without a game, such as one read from paper (scan.js): moves can be tried on it; nothing of it is saved
-  function openPosition(fen, flip) {
+  // The best moves in it are shown straight away, and get better while the engine looks deeper; with the arrows off it is left alone
+  function openPosition(fen, flip, arrow = true) {
     $('rvTurnWhy').hidden = true;
-    show({ meta: { white: 'White', black: 'Black' }, fens: [fen], played: [], clocks: [], bookTo: -1, opening: '', ev: [null], info: [null], cls: [], ply: 0, flip: !!flip, arrow: true, depth: 0, done: true, alone: true, odd: fen.split(' ')[1] === 'b' });
+    show({ meta: { white: 'White', black: 'Black' }, fens: [fen], played: [], clocks: [], bookTo: -1, opening: '', ev: [null], info: [null], cls: [], ply: 0, flip: !!flip, arrow, depth: 0, done: true, alone: true, odd: fen.split(' ')[1] === 'b' });
     $('rvStop').hidden = true;
     status('A position on its own. Nothing here is saved.', 0);
+    $('rvDeep').innerHTML = '';
+    bestNow();
   }
   $('rvTurn').onclick = (e) => {   // who moves first in it
     const b = e.target.closest('[data-first]'), t = b && b.getAttribute('data-first');
     if (!t || !R || !R.alone || (t === 'b') === R.odd) return;
-    const to = api.other(t), again = !!deep || R.shown != null, flip = R.flip;
+    const to = api.other(t);
     if (to.why) { $('rvTurnWhy').textContent = to.why; $('rvTurnWhy').hidden = false; return; }
-    openPosition(to.fen, flip);
-    $('rvDeep').innerHTML = '';
-    if (again) lookDeeper();   // the best moves were on the board: now those of the other side
+    openPosition(to.fen, R.flip, R.arrow);
   };
   async function prepare(moves, meta, clocks) {
     if (!BOOK) { try { BOOK = await (await fetch('vendor/openings.json')).json(); } catch (e) { BOOK = {}; } }
@@ -621,6 +622,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       lines = '<line stroke-width="' + w.toFixed(2) + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + (x1 + (x2 - x1) * end).toFixed(2) + '" y2="' + (y1 + (y2 - y1) * end).toFixed(2) + '" marker-end="url(#rvHead' + k + ')"/>' + lines;   // the best on top
     });
     movable();
+    $('rvCtl').querySelector('[data-act=arrow]').setAttribute('aria-pressed', r.arrow);
     $('rvArrows').innerHTML = '<defs>' + heads + '</defs>' + lines;
     findThird();
     // evaluation bar: White's share from the bottom (or the top when the board is turned)
@@ -649,7 +651,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
 
   function drawCoach() {
     const r = view(), i = r.ply - 1, el = $('rvCoach');
-    if (i < 0 && r.alone) { el.innerHTML = '<h3>' + (r.odd ? 'Black' : 'White') + ' to move</h3><p class="sub" style="margin:0">Find the move first, if you like: play it on the board. Or let the engine show the three best.</p>'; return; }
+    if (i < 0 && r.alone) { el.innerHTML = '<h3>' + (r.odd ? 'Black' : 'White') + ' to move</h3><p class="sub" style="margin:0">' + (r.arrow ? 'The arrows are the best moves: the thicker, the better. They can still change while the engine looks deeper. To find the move yourself first, tap Arrows to hide them.' : 'Find the move yourself: play it on the board. Tap Arrows to see the best ones.') + '</p>'; return; }
     if (i < 0) {
       el.innerHTML = '<h3>' + esc(r.opening || 'Start of the game') + '</h3><p class="sub" style="margin:0">' + (r.done ? 'Step through with the arrows, or tap a move, a point on the graph or a number in the table.' : 'Stockfish is checking each move. You can step through while it works.') + '</p>';
       return;
@@ -768,7 +770,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     };
     const tell = (note) => { if (over()) return; label(i, t); tryNote = note; draw(); };
     try {
-      tryQuick = (async () => { if (!t.info[i]) await look(i, QUICK_LOOK, 8); if (!over()) await look(i + 1, QUICK_LOOK, 8); })();
+      tryQuick = (async () => { if (!t.info[i] || t.info[i].depth < QUICK_LOOK.depth) await look(i, QUICK_LOOK, 8); if (!over()) await look(i + 1, QUICK_LOOK, 8); })();
       await tryQuick;
       tell('Looking closer…');
       for (const k of [i, i + 1]) if (!over() && t.info[k].depth < CLOSE_LOOK.depth) await look(k, CLOSE_LOOK, 20);
@@ -815,34 +817,51 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     draw();
   }
   function go(p) {
-    if (!R) return;
+    if (!R || (R.alone && !T)) return;   // a position on its own has nowhere to go
     leaveTry();
     stopDeep();
     R.ply = Math.max(0, Math.min(R.fens.length - 1, p));
     draw();
+    if (R.alone) { $('rvDeep').innerHTML = ''; bestNow(); }   // back at the position: on with it
   }
 
   /* ----- a deeper look at the position on the board ----- */
-  const deepName = () => (R && R.alone && !T ? 'Show the best moves' : 'Look deeper at this position');
+  const deepName = () => (R && R.alone && !T && R.shown == null ? 'Show the best moves' : 'Look deeper at this position');
   function stopDeep() {
     if (deep) { deep = null; if (engine) engine.stop(); }
     if ($('rvDeepGo')) { $('rvDeepGo').textContent = deepName(); }
   }
-  async function lookDeeper() {
+  // For a position on its own (openPosition): the small engine has its first arrows in a moment, while a big one may take seconds
+  // just to start; then this device's own engine looks deeper, for a minute at most unless it is asked to go on
+  function bestNow() { if (R && R.alone && !T && R.arrow && !deep && !endEval(R.fens[0])) lookDeeper(true); }
+  async function firstLook(r, show) {
+    try {
+      if (!scout) scout = new Engine();
+      await Promise.race([scout.analyse(r.fens[0], { depth: 12, multipv: 3, most: 3, onInfo: (lines, d) => { if (d >= 5) show(lines, d); } }), scout.died]);
+    } catch (e) { if (scout) scout.w.terminate(); scout = null; }   // the other engine will do
+  }
+  async function lookDeeper(byItself) {
     if (deep) { stopDeep(); return; }
     const r = view(), fen = r.fens[r.ply], mine = deep = {};
     if (endEval(fen)) { $('rvDeep').innerHTML = '<p class="note">The game is over in this position.</p>'; deep = null; return; }
     $('rvDeepGo').textContent = 'Stop';
+    const alone = r.alone && r === R, list = (lines, d) => { $('rvDeep').innerHTML = '<p class="note" style="margin:0 0 6px">Depth ' + d + ', the three best moves</p>' + lines.map((l) => '<p class="rv-line"><b class="rv-ev">' + fmt(l) + '</b> ' + esc(sanLine(fen, l.pv, 10)) + '</p>').join(''); };
+    const showLines = (lines, d) => {
+      if (deep !== mine || (alone && r.info[0] && d < r.info[0].depth)) return;   // what is shown already came from a deeper look
+      if (alone) {
+        const first = r.shown == null;
+        r.shown = 0; r.info[0] = { depth: d, lines: lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) })) }; r.ev[0] = lines[0].mate != null ? { mate: lines[0].mate } : { cp: lines[0].cp };
+        draw(!first);
+      }
+      list(lines, d);
+    };
+    if (alone && r.info[0]) { r.shown = 0; list(r.info[0].lines, r.info[0].depth); draw(); }   // looked at before: go on from there
+    if (alone && wanted() === 'full' && !(engine && engine.kind === 'full')) firstLook(r, showLines);
     if (T) { try { await tryQuick; } catch (e) { /* said already */ } if (deep !== mine) return; if (tryBusy) { tryRun++; engine.stop(); tryBusy = false; tryNote = ''; drawTry(); } }   // this takes the place of the closer look
     const eng = await getEngine(), lost = () => { if (engine === eng) { eng.w.terminate(); engine = null; } if (deep === mine) { stopDeep(); $('rvDeep').innerHTML = '<p class="note">The engine stopped. Try again.</p>'; } };
     try { await Promise.race([eng.chain, eng.died]); } catch (e) { lost(); return; }   // a stop is only heard once a search has begun, so wait until it can begin at once
     if (deep !== mine) return;
-    const showLines = (lines, d) => {
-      if (deep !== mine) return;
-      if (r.alone && r === R) { r.shown = r.ply; r.info[r.ply] = { depth: d, lines: lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) })) }; r.ev[r.ply] = lines[0].mate != null ? { mate: lines[0].mate } : { cp: lines[0].cp }; draw(true); }
-      $('rvDeep').innerHTML = '<p class="note" style="margin:0 0 6px">Depth ' + d + ', the three best moves</p>' + lines.map((l) => '<p class="rv-line"><b class="rv-ev">' + fmt(l) + '</b> ' + esc(sanLine(fen, l.pv, 10)) + '</p>').join('');
-    };
-    try { await Promise.race([eng.analyse(fen, { depth: 30, multipv: 3, onInfo: (lines, d) => { if (d >= 8) showLines(lines, d); } }), eng.died]); } catch (e) { lost(); return; }
+    try { await Promise.race([eng.analyse(fen, { depth: 30, multipv: 3, most: byItself ? 60 : 0, onInfo: (lines, d) => { if (d >= (alone ? 5 : 8)) showLines(lines, d); } }), eng.died]); } catch (e) { lost(); return; }
     if (deep === mine) { deep = null; $('rvDeepGo').textContent = deepName(); }
   }
 
@@ -905,7 +924,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const a = b.getAttribute('data-act');
     if (a === 'first') go(0); else if (a === 'prev') step(view().ply - 1); else if (a === 'next') step(view().ply + 1); else if (a === 'last') step(view().fens.length - 1);
     else if (a === 'flip') { R.flip = !R.flip; if (T) T.flip = R.flip; draw(); }
-    else if (a === 'arrow') { R.arrow = !R.arrow; if (T) T.arrow = R.arrow; b.setAttribute('aria-pressed', R.arrow); draw(); }
+    else if (a === 'arrow') { R.arrow = !R.arrow; if (T) T.arrow = R.arrow; if (R.alone && !T) { stopDeep(); if (!R.arrow) { R.shown = null; R.ev[0] = null; $('rvDeep').innerHTML = ''; } } draw(); if (R.alone && !T) bestNow(); }
     else if (a === 'key') { for (let k = R.ply; k < R.played.length; k++) if (R.cls[k] && KEY[R.cls[k].kind]) { go(k + 1); return; } for (let k = 0; k < R.ply - 1; k++) if (R.cls[k] && KEY[R.cls[k].kind]) { go(k + 1); return; } }
   };
   $('rvMoves').onclick = (e) => { const b = e.target.closest('[data-ply]'); if (b) go(+b.getAttribute('data-ply')); };
@@ -918,7 +937,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   $('rvGraph').addEventListener('mousemove', hover);
   $('rvGraph').addEventListener('mouseleave', () => { if ($('rvHov')) $('rvHov').setAttribute('hidden', ''); if ($('rvTip')) $('rvTip').hidden = true; });
   $('rvGraph').addEventListener('click', (e) => { const p = hover(e); if (p != null) go(p); });
-  $('rvDeepGo').onclick = lookDeeper;
+  $('rvDeepGo').onclick = () => { if (R && R.alone && !T && !deep) R.arrow = true; lookDeeper(); };   // asked for, so the arrows come back too
   document.addEventListener('keydown', (e) => {
     if (!R || !root.classList.contains('on') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     const to = { ArrowLeft: view().ply - 1, ArrowRight: view().ply + 1, Home: 0, End: view().fens.length - 1 }[e.key];
@@ -936,5 +955,5 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
   recent().then(() => setTimeout(writeTales, 1500));
   const kit = { prepare, argsOf, label, item, keep, idOf, finder, endEval, pace, turningPoints };   // for the laptop analysis (lab.js)
-  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R && !R.alone) drawGraph(); else pace.time().then(offers); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, openPosition, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R && !R.alone) drawGraph(); else pace.time().then(offers); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, openPosition, pause: stopDeep, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

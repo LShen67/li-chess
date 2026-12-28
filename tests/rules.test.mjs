@@ -102,10 +102,10 @@ test('a position that can\'t be is not analysed, and says why', () => {
   assert.match(say('7k/5Q2/6K1/8/8/8/8/8', 'b'), /already a draw/);
 });
 
-test('whose move it is: the mark, then the side it is drawn from, and never the side that could take a king', () => {
+test('whose move it is: White\'s unless a mark says otherwise, and never the side that could take a king', () => {
   const quiet = cellsOf('4k3/8/8/8/8/8/4P3/4K3'), check = cellsOf('4k3/8/8/8/8/8/4R3/4K3');
   assert.equal(S.whoMoves(quiet, false, null), 'w');
-  assert.equal(S.whoMoves(quiet, true, null), 'b');
+  assert.equal(S.whoMoves(quiet, true, null), 'w');
   assert.equal(S.whoMoves(quiet, false, 'b'), 'b');
   assert.equal(S.whoMoves(check, false, 'w'), 'b');
 });
