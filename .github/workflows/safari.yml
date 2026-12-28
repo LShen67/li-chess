@@ -1,0 +1,14 @@
+name: Safari's engine
+on:
+  push:
+    branches: ['check-*']
+  workflow_dispatch:
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p ~/pw && cd ~/pw && npm init -y >/dev/null && npm i playwright@1.63.0 >/dev/null && npx playwright install --with-deps webkit
+      - run: NODE_PATH=~/pw/node_modules BROWSER=webkit node tests/app.test.cjs
+        timeout-minutes: 15

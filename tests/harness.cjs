@@ -1,6 +1,6 @@
 // For the tests: serves the app, and plays Lichess, Chess.com and GitHub with made-up games. Nothing real is ever asked.
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
-const { chromium } = require('playwright');
+const { [process.env.BROWSER || 'chromium']: chromium } = require('playwright');   // BROWSER=webkit: the engine of Safari
 const ROOT = process.env.APP_DIR || path.join(__dirname, '..');   // APP_DIR: test another copy, such as an older one
 const types = { js: 'text/javascript', html: 'text/html', css: 'text/css', json: 'application/json', wasm: 'application/wasm', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json' };
 const FAKE = `let C;const ready=import('/li-chess/vendor/chess.js').then(m=>{C=m.Chess});let fen='',mpv=1;let s=7;const rnd=()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff};
