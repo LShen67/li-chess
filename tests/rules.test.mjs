@@ -77,3 +77,45 @@ test('how a draw came about', () => {
   const r = { played, fens, ev: fens.map(() => ({ cp: 0 })), info: [], cls: played.map(() => ({ kind: 'best', loss: 0 })), meta: { white: 'A', black: 'B', result: '1/2-1/2', how: 'agreed' } };
   assert.match(story(r, () => ''), /by repetition/);
 });
+
+/* ----- a puzzle from paper ----- */
+const S = await import('../scan.js'), V = await import('../see.js');
+const cellsOf = (fen) => fen.split(' ')[0].replace(/\//g, '').replace(/\d/g, (n) => ' '.repeat(+n)).split('').map((c) => c.trim());
+
+test('what was read becomes a position, from either side of the board', () => {
+  const fen = 'r3k2r/pp3ppp/8/3q4/8/5N2/PPP2PPP/R3K2R w KQkq - 0 1', cells = cellsOf(fen);
+  assert.equal(S.fenOf(cells, false, 'w'), fen);
+  assert.equal(S.fenOf(cells.slice().reverse(), true, 'w'), fen);
+  assert.equal(S.fenOf(cellsOf('4k3/8/8/8/8/8/8/4K2R'), false, 'b'), '4k3/8/8/8/8/8/8/4K2R b K - 0 1');
+  assert.equal(S.nameOf(0, false), 'a8'); assert.equal(S.nameOf(0, true), 'h1'); assert.equal(S.nameOf(63, true), 'a8');
+});
+
+test('a position that can\'t be is not analysed, and says why', () => {
+  const say = (fen, turn = 'w') => S.wrong(cellsOf(fen), false, turn);
+  assert.equal(say('4k3/8/8/8/8/8/4P3/4K3'), '');
+  assert.match(say('8/8/8/8/8/8/4P3/4K3'), /Black has no king/);
+  assert.match(say('4k3/8/8/8/8/8/4P3/K3K3'), /White has 2 kings/);
+  assert.match(say('4k2P/8/8/8/8/8/8/4K3'), /pawn on h8/);
+  assert.match(say('4k3/8/8/8/8/8/4R3/4K3', 'w'), /Black's king is in check, so it must be Black's move/);
+  assert.match(say('QQQk4/8/8/8/8/PPPPPPPP/8/4K3', 'b'), /White has more pieces/);
+  assert.match(say('7k/6Q1/6K1/8/8/8/8/8', 'b'), /already checkmate/);
+  assert.match(say('7k/5Q2/6K1/8/8/8/8/8', 'b'), /already a draw/);
+});
+
+test('whose move it is: the mark, then the side it is drawn from, and never the side that could take a king', () => {
+  const quiet = cellsOf('4k3/8/8/8/8/8/4P3/4K3'), check = cellsOf('4k3/8/8/8/8/8/4R3/4K3');
+  assert.equal(S.whoMoves(quiet, false, null), 'w');
+  assert.equal(S.whoMoves(quiet, true, null), 'b');
+  assert.equal(S.whoMoves(quiet, false, 'b'), 'b');
+  assert.equal(S.whoMoves(check, false, 'w'), 'b');
+});
+
+test('reading: one king each, no pawn on an edge row, and a diagram from Black\'s side is noticed', () => {
+  const sure = (k, x = 0.98) => V.KEYS.split('').map((_, i) => (i === k ? x : (1 - x) / 12)), all = Array.from({ length: 64 }, () => sure(0));
+  all[4] = sure(7); all[60] = sure(1); all[20] = sure(1, 0.6); all[2] = V.KEYS.split('').map((_, i) => (i === 12 ? 0.6 : i === 10 ? 0.3 : 0.01));
+  const got = V.settle(all).map((s) => s.piece);
+  assert.equal(got.filter((p) => p === 'K').length, 1); assert.equal(got[60], 'K'); assert.equal(got[2], 'b');
+  const list = (fen) => cellsOf(fen).map((piece) => ({ piece }));
+  assert.equal(V.fromBlack(list('r3k2r/pp3ppp/8/3q4/8/5N2/PPP2PPP/R3K2R')), false);
+  assert.equal(V.fromBlack(list('r3k2r/pp3ppp/8/3q4/8/5N2/PPP2PPP/R3K2R').reverse()), true);
+});

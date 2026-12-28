@@ -149,6 +149,41 @@ const tests = {
     await page.reload(); await H.idle(page); await page.click('[data-tab=laptop]'); await H.sleep(800); await page.selectOption('#labDepth', { index: 1 }).catch(() => {}); await H.sleep(300); await page.click('#labGo'); await page.click('#labStop'); await H.sleep(1500);
     check('Stop works while the engines are starting', await page.isVisible('#labGo') && !(await page.isVisible('#labStop').catch(() => false)));
   },
+  async 'a puzzle from paper'({ br, url, w }) {
+    const { page } = await H.phone(br, w), FEN = 'r1bqk2r/ppp2ppp/2n2n2/3pp3/1b2P3/2NP1N2/PPP2PPP/R1BQKB1R', fault = []; page.on('pageerror', (e) => fault.push(e.message));
+    w.cc.kid = [H.cc('Kid', Date.now() - D)]; await H.setLs(page, kid()); await page.goto(url); await H.idle(page); await page.click('[data-tab=review]');
+    const input = '#rvSetup .rv-form input[data-scan]:not([capture])', read = () => page.waitForSelector('#scBoard, .sc-photo', { timeout: 60000 });
+    const now = () => page.evaluate(() => { const s = chessCoachDebug.scan(), c = s.black ? s.cells.slice().reverse() : s.cells; let f = ''; for (let r = 0; r < 8; r++) f += (r ? '/' : '') + c.slice(r * 8, r * 8 + 8).map((p) => p || '1').join('').replace(/1+/g, (m) => m.length); return { fen: f, turn: s.turn, black: s.black }; });
+    await page.setInputFiles(input, { name: 'a.png', mimeType: 'image/png', buffer: await H.paper(page, FEN, { tilt: 0.05, mark: 'b', other: true }) }); await read();
+    let s = await now(); check('a photographed diagram is read, beside another one', s.fen === FEN, s.fen); check('a filled circle beside it: Black to move', s.turn === 'b' && !s.black);
+    await page.click('#scBoard [data-i="0"]'); await page.click('#scPal [data-put=""]'); s = await now(); check('a square can be changed', s.fen.startsWith('2bqk2r'), s.fen);
+    await page.click('#scBoard [data-i="60"]'); await page.click('#scPal [data-put=""]'); check('without a king it says so, and waits', /White has no king/.test(await page.textContent('#scWrong')) && await page.isDisabled('[data-sc=go]'));
+    await page.click('#scBoard [data-i="60"]'); await page.click('#scPal [data-put="K"]'); await page.click('[data-turn=w]'); await page.click('[data-sc=go]');
+    const R = await page.evaluate(() => { const r = chessCoachDebug.review(); return { fen: r.fens[0], n: r.played.length }; }); check('it opens in Review', R.n === 0 && R.fen === '2bqk2r/' + FEN.split('/').slice(1).join('/') + ' w KQk - 0 1', R.fen);
+    check('without the parts that need a game', !(await page.isVisible('#rvGraph')) && !(await page.isVisible('#rvMoves')) && !(await page.isVisible('#rvSummary')) && /White to move/.test(await page.textContent('#rvCoach')));
+    await page.click('#rvDeepGo'); await page.waitForFunction(() => document.querySelectorAll('#rvArrows line').length > 0, null, { timeout: 15000 }).catch(() => {}); check('the best moves are shown when asked for', (await page.locator('#rvArrows line').count()) > 0 && /three best/.test(await page.textContent('#rvDeep')));
+    await page.click('#rvBoard [data-sq=a2]'); await page.click('#rvBoard [data-sq=a3]'); await page.waitForFunction(() => { const t = chessCoachDebug.tried(); return t && t.cls[0] && !t.busy; }, null, { timeout: 15000 }).catch(() => {});
+    const say = await page.textContent('#rvTry'); check('a move on it is judged', /1\. a3/.test(say) && /Back to the position/.test(say), say);
+    await page.click('#scBack'); check('and back to change it', await page.isVisible('#scBoard') && !(await page.isVisible('#rvOut')));
+    await page.setInputFiles('#scBox input[data-scan]', { name: 'b.png', mimeType: 'image/png', buffer: await H.paper(page, FEN, { black: true, tilt: -0.04 }) }); await page.waitForFunction((f) => chessCoachDebug.scan().black, null, { timeout: 60000 }).catch(() => {}); s = await now(); check('a diagram drawn from Black\'s side', s.fen === FEN && s.black && s.turn === 'b', JSON.stringify(s));
+    await page.setInputFiles('#scBox input[data-scan]', { name: 'c.png', mimeType: 'image/png', buffer: await H.paper(page, null, {}) }); await page.waitForSelector('.sc-photo', { timeout: 60000 }).catch(() => {}); check('a page without a board asks where it is', /No whole board/.test(await page.textContent('#scBox')), await page.textContent('#scBox'));
+    await page.setInputFiles('#scBox input[data-scan]', { name: 'd.txt', mimeType: 'text/plain', buffer: Buffer.from('no picture') }); await page.waitForFunction(() => /couldn't be opened/.test(document.getElementById('scBox').textContent), null, { timeout: 8000 }).catch(() => {}); check('a file that is no picture', /couldn't be opened/.test(await page.textContent('#scBox')));
+    await page.click('[data-sc=close]'); check('Close brings back what was there', !(await page.isVisible('#scBox')) && await page.isVisible('#rvOut'));
+    check('without errors', !fault.length, fault.join(' | '));
+  },
+  async 'scanning while games come in'({ br, url, w }) {
+    for (let i = 1; i < 6; i++) w.cc.kid.push(H.cc('Kid', Date.now() - i * D, { n: 60 }));
+    const { page } = await H.phone(br, w), FEN = '4k3/pp6/8/3n4/8/8/PP3R2/4K3', input = '#rvSetup .rv-form input[data-scan]:not([capture])'; page.on('filechooser', () => {});
+    await H.setLs(page, kid()); await page.goto(url); await H.idle(page); const photo = { name: 'a.png', mimeType: 'image/png', buffer: await H.paper(page, FEN, { tilt: 0.02 }) };
+    await page.click('#newGo'); await page.waitForFunction(() => { const r = chessCoachDebug.review(); return r && !r.done; }, null, { timeout: 15000 }); await page.click('[data-tab=review]');
+    await page.setInputFiles(input, photo); await page.waitForSelector('#scBoard', { timeout: 60000 }); await H.idle(page); await H.sleep(500);
+    check('games reviewed meanwhile stay behind the scan', await page.isVisible('#scBoard') && !(await page.isVisible('#rvOut')) && /reviewed/.test(await page.evaluate(() => document.getElementById('newBar').textContent)), await page.evaluate(() => document.getElementById('newBar').textContent));
+    await page.click('[data-sc=go]'); check('and the position opens', (await page.evaluate(() => chessCoachDebug.review().fens[0])).startsWith(FEN));
+    const back = async () => { w.cc.kid.push(H.cc('Kid', Date.now() - 6e4)); const n = w.log.length; await page.evaluate(() => { localStorage.setItem('chesscoach.checked', '0'); document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); }); await H.sleep(1200); return w.log.slice(n).filter((x) => /chess\.com/.test(x.u)).length; };
+    check('coming back to the app doesn\'t take the position away', (await back()) === 0);
+    await page.click('#rvAgain'); await page.click('[data-tab=report]'); await page.evaluate((s) => document.querySelector(s).click(), input); check('nor while the camera is open', (await back()) === 0);
+    await page.evaluate((s) => document.querySelector(s).dispatchEvent(new Event('cancel', { bubbles: true })), input); check('but it does look once no picture came', (await back()) > 0);
+  },
   async 'no room left'({ br, url, w, now }) {
     w.cc.kid = [H.cc('Kid', now - D)]; const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page);
     const had = await page.evaluate(() => { let n = 1 << 20, i = 0; while (n > 8) { try { localStorage.setItem('fill' + i++, 'x'.repeat(n)); } catch (e) { n >>= 1; } } return !!localStorage.getItem('chesscoach.analysis'); });

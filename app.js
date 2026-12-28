@@ -2,6 +2,7 @@
 // and puzzles made from those mistakes. Everything stays in this browser (IndexedDB + localStorage).
 import { Chess } from './vendor/chess.js';
 import { initReview, accBand, BANDS, SMART } from './review.js';
+import { initScan } from './scan.js';
 import { initHunt } from './hunt.js';
 import { trendCard, pickFocus, weekOf } from './trends.js';
 import { coachPage, catchCard } from './coach.js';
@@ -1087,9 +1088,10 @@ function solved(text) {
 
 /* ---------------- Start-up ---------------- */
 
-let review = null;
-try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, laptop: isLaptop(), games: () => GAMES, short, saved: reviewsChanged, said: (text, share) => { if (checking) drawBar(text, share); } }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
+let review = null, scan = null;
+try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, laptop: isLaptop(), games: () => GAMES, short, scanning: () => !!scan && scan.scanning(), shown: () => { if (scan) scan.hide(); }, saved: reviewsChanged, said: (text, share) => { if (checking) drawBar(text, share); } }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null, lab = null;
+try { scan = initScan({ $, open: (fen, black) => { review.openPosition(fen, black); $('rvOut').scrollIntoView(); }, cover: (on) => { $('rvOut').hidden = on || !review.state(); $('rvSetup').classList.toggle('folded', on || !!review.state()); } }); $('scBack').onclick = () => scan.back(); } catch (e) { console.error(e); freshPage(); }   // a puzzle from paper
 try {
   hunt = initHunt({ gold: {   // this week's three golden monsters: the puzzles of the weekly target
     now: () => { const f = store.get('focus', null); return f && f.v === 2 && f.week === weekOf(Date.now()) && TARGETS[f.theme] ? { week: f.week, theme: f.theme, ids: f.ids, got: (store.get('gold', {})[f.week] || { got: {} }).got } : null; },
@@ -1238,6 +1240,7 @@ async function checkNew(auto) {
 }
 function autoCheck() {   // on opening the app, or coming back to it, at most every half an hour (five minutes until today's game is in)
   const u = store.get('user', null);
+  if ((scan && scan.scanning()) || (review && review.state() && review.state().alone && $('tab-review').classList.contains('on'))) return;   // not in the middle of a puzzle from paper
   if (!GAMES.length || !u || checking || busy() || document.hidden || navigator.onLine === false || Date.now() - (store.get('checked', 0) || 0) < (playedToday() ? 18e5 : sleeping() ? 6e4 : 3e5)) return;   // sooner while today's game is still to come
   if (!u.cc && !signedIn()) return;   // Lichess needs a sign-in on this device; another one may bring the games by sync
   checkNew(true);
@@ -1597,7 +1600,7 @@ if ($('tab-' + lastTab) && (lastTab !== 'laptop' || lab)) openTab(lastTab);
     else if (back.then && back.then.load) checkNew(false);
   } else autoCheck();
 })();
-window.chessCoachDebug = { judge, tried: () => review && review.tried(), review: () => review && review.state(), puzzles: () => PUZZLES.map((p) => ({ id: p.id, fen: p.m.fen, best: p.m.best, played: p.m.played, cat: p.cat, id2: p.g.id, gave: p.gave || null })), now: () => pState && { id: pState.p.id, goal: pState.goal, done: pState.done, wait: !!pState.wait } };   // for the tests
+window.chessCoachDebug = { judge, scan: () => scan && scan.state(), tried: () => review && review.tried(), review: () => review && review.state(), puzzles: () => PUZZLES.map((p) => ({ id: p.id, fen: p.m.fen, best: p.m.best, played: p.m.played, cat: p.cat, id2: p.g.id, gave: p.gave || null })), now: () => pState && { id: pState.p.id, goal: pState.goal, done: pState.done, wait: !!pState.wait } };   // for the tests
 // Li Chess can be installed as an app of its own (manifest.webmanifest). Where the browser
 // offers that, show a button; it stays hidden once installed, and in browsers that only install from their own menu.
 let installEvent = null;

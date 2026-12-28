@@ -71,6 +71,8 @@ Today's game first (`limit.js`): with the hunt limit on, the caves stay shut eac
 
 Lessons to watch (`videos.js`): YouTube videos a grown-up picks for a player, kept with the player's progress and synced. They show on the Report, where they are added and removed, and in the hunt, where they stay open while the caves wait for the day's game. Only YouTube links are taken.
 
+A puzzle from paper (`scan.js`, on the Review tab): a photo or screenshot of a printed diagram becomes a position on the board. `see.js` finds the board and reads the 64 squares with three small networks (`see.bin`, 0.9 MB), on the device; the picture is never sent or kept. Squares it isn't sure of get an orange edge, any square can be changed, and a circle beside the diagram, open or filled, says whose move it is. The position opens in Review as one without a game (`openPosition` in `review.js`): moves can be tried and the best three shown, and nothing is saved. How the networks were made: `tools/see`.
+
 ## Tests
 
 `node --test tests/rules.test.mjs` checks the rules (labels, merging, streaks, pasted games). `node tests/app.test.cjs` opens the app in a browser with made-up players and stand-ins for Lichess, Chess.com and GitHub, so nothing real is asked (needs Playwright with Chromium).

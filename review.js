@@ -223,7 +223,7 @@ export function initReview(api) {
   function dismiss(list) { for (const e of list) if (e !== engine) e.w.terminate(); }
   const fmt = (e) => (!e ? '' : Math.abs(e.cp) >= 100000 ? '#' : e.mate != null ? (e.mate > 0 ? 'M' : '−M') + Math.abs(e.mate) : (e.cp > 0 ? '+' : e.cp < 0 ? '−' : '') + (Math.abs(e.cp) / 100).toFixed(Math.abs(e.cp) >= 1000 ? 0 : 1));
   const clock = (s) => (s == null ? '' : (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') : Math.floor(s / 60)) + ':' + String(Math.floor(s % 60)).padStart(2, '0'));
-  const moveNo = (i) => Math.floor(i / 2) + 1 + (i % 2 ? '…' : '.');
+  const moveNo = (i) => { const k = i + (R && R.odd ? 1 : 0); return Math.floor(k / 2) + 1 + (k % 2 ? '…' : '.'); };   // odd: a position with Black to move first
   const badge = (k, big) => '<span class="rv-k k-' + k + (big ? ' big' : '') + '" title="' + KINDS[k].label + '">' + KINDS[k].sym + '</span>';
   // The engine's line in ordinary notation
   function sanLine(fen, pv, max) {
@@ -436,7 +436,8 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     draw();
   }
 
-  function show(r) {
+  const scanning = () => !!(api.scanning && api.scanning());   // a puzzle is being read from paper (scan.js): its screen has the page
+  function show(r, byItself) {   // byItself: one of several reviews in a row, which nobody asked to see
     leaveTry();
     if (R && !R.done) for (const e of crew) e.stop();   // a review still running gives way to this one
     batch = null;
@@ -446,9 +447,16 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     stopDeep();
     if (R) r.arrow = R.arrow;   // as the button says
     R = r;
-    $('rvOut').hidden = false;
+    if (!byItself && api.shown) api.shown();
+    $('rvOut').hidden = !!byItself && scanning();
     $('rvSetup').classList.add('folded');
     draw();
+  }
+  // A position without a game, such as one read from paper (scan.js): moves can be tried on it; nothing of it is saved
+  function openPosition(fen, flip) {
+    show({ meta: { white: 'White', black: 'Black' }, fens: [fen], played: [], clocks: [], bookTo: -1, opening: '', ev: [null], info: [null], cls: [], ply: 0, flip: !!flip, arrow: true, depth: 0, done: true, alone: true, odd: fen.split(' ')[1] === 'b' });
+    $('rvStop').hidden = true;
+    status('A position on its own. Nothing here is saved.', 0);
   }
   async function prepare(moves, meta, clocks) {
     if (!BOOK) { try { BOOK = await (await fetch('vendor/openings.json')).json(); } catch (e) { BOOK = {}; } }
@@ -507,7 +515,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     for (const r of todo) {
       const left = did ? (Date.now() - t0) / did * (size - did) / 60000 : 0;
       last = r;
-      show(r);
+      show(r, true);
       batch = mine;
       batch.say = 'Game ' + (saved + 1) + ' of ' + todo.length + (left >= 1 ? ' (about ' + (left >= 90 ? (left / 60).toFixed(1) + ' hours' : Math.round(left) + ' min') + ' for the rest)' : '') + ': ';
       await analyse(depth);
@@ -522,7 +530,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const games = (k) => k + ' game' + (k === 1 ? '' : 's');
     status(saved === todo.length ? games(saved) + ' reviewed and saved on this device. Read them any time from the list above, even offline.'
       : last.done ? 'This device ran out of room after ' + games(saved) + '; those are saved.' : 'Stopped. ' + games(saved) + ' of ' + todo.length + ' saved; ' + again + '.', saved / todo.length);
-    $('rvSetup').classList.remove('folded');
+    if (!scanning()) $('rvSetup').classList.remove('folded');
     return saved;
   }
   async function fromPgn() {
@@ -551,7 +559,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   // found when a position is looked at, by a small engine of its own, so saved reviews have it too.
   let scout = null, scouting = false, scoutTimer = null;
   function three(r, i) {   // the moves worth an arrow at move i: [{ uci, san, line, drop }], best first; drop is in points of winning chances
-    const own = r.info[i] ? r.info[i].lines : [], seen = new Set(own.map((l) => l.pv[0])), side = r.played[i].color;
+    const own = r.info[i] ? r.info[i].lines : [], seen = new Set(own.map((l) => l.pv[0])), side = r.fens[i].split(' ')[1];
     const list = [...own, ...((r.more && r.more[i]) || []).filter((l) => !seen.has(l.pv[0]))].filter((l) => l.pv && l.pv.length).slice(0, 3), top = winOf(list[0], side);
     // One colour; the thickness says how good the move is, as on Lichess: 12 for the best, down to about 2 for one 20 points weaker
     // (in 64ths of a square). Each is also clearly thinner than the one before, so equal moves still show their order.
@@ -594,7 +602,8 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const xy = (sq) => { const f = 'abcdefgh'.indexOf(sq[0]), rk = +sq[1] - 1; return [(r.flip ? 7 - f : f) * 10 + 5, (r.flip ? rk : 7 - rk) * 10 + 5]; };
     let lines = '', heads = '';
     const drawn = new Set();
-    if (r.arrow && c) three(r, i).forEach((m, k) => {
+    const at = c ? i : R.alone && r.shown === r.ply ? r.ply : -1;   // a position on its own shows the best moves in it, once they are asked for
+    if (r.arrow && at >= 0) three(r, at).forEach((m, k) => {
       const way = m.uci.slice(0, 4), [x1, y1] = xy(way.slice(0, 2)), [x2, y2] = xy(way.slice(2, 4)), d = Math.hypot(x2 - x1, y2 - y1) || 1, w = m.w / 6.4, head = 2.2 + w * 1.9, end = 1 - head / 2 / d;
       if (drawn.has(way)) return;   // the same step, promoting to something else
       drawn.add(way);
@@ -616,15 +625,20 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       '<span class="rv-clock">' + lastClock(side) + '</span>';
     $('rvTop').innerHTML = player(r.flip ? 'w' : 'b');
     $('rvBottom').innerHTML = player(r.flip ? 'b' : 'w');
-    const t = R.done || R.first ? tale(R) : '';
+    const t = !R.alone && (R.done || R.first) ? tale(R) : '';
     $('rvStory').hidden = !t;
     $('rvStory').textContent = t;
-    drawTry(); drawCoach(); drawGraph(); drawSummary(); drawMoves();
+    drawTry(); drawCoach();
+    $('scMore').hidden = $('scBack').hidden = !R.alone;
+    $('rvOut').classList.toggle('alone', !!R.alone);   // a position on its own has no graph, no table and no list of moves
+    if (!R.alone) { drawGraph(); drawSummary(); drawMoves(); }
     $('rvDeepBox').hidden = !R.done;
+    if (!deep) $('rvDeepGo').textContent = deepName();
   }
 
   function drawCoach() {
     const r = view(), i = r.ply - 1, el = $('rvCoach');
+    if (i < 0 && r.alone) { el.innerHTML = '<h3>' + (r.odd ? 'Black' : 'White') + ' to move</h3><p class="sub" style="margin:0">Find the move first, if you like: play it on the board. Or let the engine show the three best.</p>'; return; }
     if (i < 0) {
       el.innerHTML = '<h3>' + esc(r.opening || 'Start of the game') + '</h3><p class="sub" style="margin:0">' + (r.done ? 'Step through with the arrows, or tap a move, a point on the graph or a number in the table.' : 'Stockfish is checking each move. You can step through while it works.') + '</p>';
       return;
@@ -758,13 +772,13 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const el = $('rvTry'), t = T;
     el.hidden = !R.done || !!batch;
     if (el.hidden) return;
-    if (!t) { el.innerHTML = '<p class="note" style="margin:0">Want to try something else? Move a piece, and the engine tells you what it thinks.</p>'; return; }
+    if (!t) { el.innerHTML = '<p class="note" style="margin:0">' + (R.alone ? 'Move a piece, for either side, and the engine tells you what it thinks.' : 'Want to try something else? Move a piece, and the engine tells you what it thinks.') + '</p>'; return; }
     const i = t.ply - 1, c = i >= t.base ? t.cls[i] : null, name = i >= t.base ? moveNo(i) + ' ' + t.played[i].san : '', c2 = new Chess(t.fens[t.ply]), next = t.info[t.ply] && t.info[t.ply].lines[0];
     const over = c2.isCheckmate() ? ' Checkmate!' : c2.isGameOver() ? ' The game would be a draw.' : '';
     const bare = (k, l) => sanLine(t.fens[k], l.pv, 1).replace(/^\d+(\.|…) /, ''), was = c && c.loss > 5 && t.info[i].lines[0], more = c ? (was ? ' ' + esc(bare(i, was)) + ' was better.' : '') + (next && next.pv.length ? ' Likely reply: ' + esc(bare(t.ply, next)) + '.' : '') : '';
-    const line = t.played.slice(t.base).map((m, k) => { const n = t.base + k; return '<button type="button" class="rv-mv' + (n + 1 === t.ply ? ' on' : '') + '" data-try="' + (n + 1) + '">' + (k && n % 2 ? '' : moveNo(n) + ' ') + esc(m.san) + (t.cls[n] ? badge(t.cls[n].kind) : '') + '</button>'; }).join('');
+    const line = t.played.slice(t.base).map((m, k) => { const n = t.base + k; return '<button type="button" class="rv-mv' + (n + 1 === t.ply ? ' on' : '') + '" data-try="' + (n + 1) + '">' + (k && (n + (R.odd ? 1 : 0)) % 2 ? '' : moveNo(n) + ' ') + esc(m.san) + (t.cls[n] ? badge(t.cls[n].kind) : '') + '</button>'; }).join('');
     el.innerHTML = '<div class="rv-say" aria-live="polite">' + (name ? (c ? badge(c.kind, true) : '') + '<span><b>' + esc(name) + '</b>' + (c ? ' is ' + KINDS[c.kind].text + '.' + over + more : tryNote ? '' : ': the engine is thinking…') + (tryNote ? ' <span class="note">' + tryNote + '</span>' : '') + '</span>' : '<span>Back where you started trying.</span>') + '</div>' +
-      '<div class="rv-line2">' + line + '</div><div class="row"><button type="button" class="btn ghost" data-act2="undo">Take back</button><button type="button" class="btn ghost" data-act2="reply"' + (next && next.pv.length ? '' : ' disabled') + '>Play best ' + (i >= t.base ? 'reply' : 'move') + '</button><button type="button" class="btn" data-act2="leave">Back to the game</button></div>';
+      '<div class="rv-line2">' + line + '</div><div class="row"><button type="button" class="btn ghost" data-act2="undo">Take back</button><button type="button" class="btn ghost" data-act2="reply"' + (next && next.pv.length ? '' : ' disabled') + '>Play best ' + (i >= t.base ? 'reply' : 'move') + '</button><button type="button" class="btn" data-act2="leave">Back to the ' + (R.alone ? 'position' : 'game') + '</button></div>';
   }
   $('rvTry').onclick = (e) => {
     const b = e.target.closest('[data-act2]'), at = e.target.closest('[data-try]');
@@ -798,9 +812,10 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
 
   /* ----- a deeper look at the position on the board ----- */
+  const deepName = () => (R && R.alone && !T ? 'Show the best moves' : 'Look deeper at this position');
   function stopDeep() {
     if (deep) { deep = null; if (engine) engine.stop(); }
-    if ($('rvDeepGo')) { $('rvDeepGo').textContent = 'Look deeper at this position'; }
+    if ($('rvDeepGo')) { $('rvDeepGo').textContent = deepName(); }
   }
   async function lookDeeper() {
     if (deep) { stopDeep(); return; }
@@ -813,10 +828,11 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (deep !== mine) return;
     const showLines = (lines, d) => {
       if (deep !== mine) return;
+      if (r.alone && r === R) { r.shown = r.ply; r.info[r.ply] = { depth: d, lines: lines.map((l) => ({ ...(l.mate != null ? { mate: l.mate } : { cp: l.cp }), pv: l.pv.slice(0, 12) })) }; r.ev[r.ply] = lines[0].mate != null ? { mate: lines[0].mate } : { cp: lines[0].cp }; draw(true); }
       $('rvDeep').innerHTML = '<p class="note" style="margin:0 0 6px">Depth ' + d + ', the three best moves</p>' + lines.map((l) => '<p class="rv-line"><b class="rv-ev">' + fmt(l) + '</b> ' + esc(sanLine(fen, l.pv, 10)) + '</p>').join('');
     };
     try { await Promise.race([eng.analyse(fen, { depth: 30, multipv: 3, onInfo: (lines, d) => { if (d >= 8) showLines(lines, d); } }), eng.died]); } catch (e) { lost(); return; }
-    if (deep === mine) { deep = null; $('rvDeepGo').textContent = 'Look deeper at this position'; }
+    if (deep === mine) { deep = null; $('rvDeepGo').textContent = deepName(); }
   }
 
   /* ----- how long each choice takes here, for a game of the usual length ----- */
@@ -898,7 +914,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (to != null) { e.preventDefault(); step(to); }
   });
   let resizeTimer = null;
-  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (R) drawGraph(); }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (R && !R.alone) drawGraph(); }, 150); });
 
   // the picker of loaded games, refreshed whenever the games change or the tab opens
   async function fillPick(known) {
@@ -909,5 +925,5 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
   recent().then(() => setTimeout(writeTales, 1500));
   const kit = { prepare, argsOf, label, item, keep, idOf, finder, endEval, pace, turningPoints };   // for the laptop analysis (lab.js)
-  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R) drawGraph(); else pace.time().then(offers); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R && !R.alone) drawGraph(); else pace.time().then(offers); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, openPosition, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

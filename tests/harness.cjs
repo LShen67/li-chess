@@ -84,4 +84,23 @@ const idbGet = (page, k) => page.evaluate((k) => new Promise((ok) => { const r =
 const bar = (page) => page.textContent('#newSay');
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const idle = async (page, ms = 60000) => { await page.waitForFunction(() => window.liChessStarted, null, { timeout: ms }); await sleep(300); await page.waitForFunction(() => document.getElementById('newGo').textContent !== 'Stop', null, { timeout: ms }); };
-module.exports = { serve, load, cc, li, world, mock, phone, setLs, idbGet, bar, sleep, idle, ghRead, chromium, moves };
+// A page of a workbook as a phone would photograph it: hatched dark squares, letters and numbers, a slight turn, uneven light.
+// o: { tilt, black: drawn from Black's side, mark: 'w' | 'b' for the circle beside it, other: a second diagram, cut off }
+async function paper(page, fen, o) {
+  const url = await page.evaluate(async ([fen, o]) => {
+    const c = document.createElement('canvas'), x = c.getContext('2d'), Q = 90; c.width = 1100; c.height = 1450; x.fillStyle = '#5b4a3a'; x.fillRect(0, 0, 1100, 1450);
+    const pics = {}; for (const k of ['K', 'Q', 'R', 'B', 'N', 'P']) for (const s of ['w', 'b']) { const i = new Image(); i.src = 'pieces/' + s + k + '.svg'; await i.decode(); pics[s === 'w' ? k : k.toLowerCase()] = i; }
+    x.translate(550, 725); x.rotate(o.tilt || 0); x.translate(-550, -725); x.fillStyle = '#f4f2ee'; x.fillRect(20, 20, 1060, 1410); x.fillStyle = x.strokeStyle = '#1b1b22'; x.font = '26px serif'; for (let i = 0; i < 4; i++) x.fillText('White to play and win. Look at every check first, ' + (i + 1), 90, 1300 + i * 34);
+    const draw = (f, X, Y) => {
+      const cells = f.replace(/\//g, '').replace(/\d/g, (n) => ' '.repeat(+n)).split(''); if (o.black) cells.reverse();
+      cells.forEach((p, i) => { const a = X + i % 8 * Q, b = Y + (i >> 3) * Q; if (((i >> 3) + i) % 2) { x.save(); x.beginPath(); x.rect(a, b, Q, Q); x.clip(); x.lineWidth = 1.6; for (let d = -Q; d < Q; d += 9) { x.beginPath(); x.moveTo(a + d, b + Q); x.lineTo(a + d + Q, b); x.stroke(); } x.restore(); } if (p !== ' ') x.drawImage(pics[p], a + 4, b + 4, Q - 8, Q - 8); });
+      x.lineWidth = 4; x.strokeRect(X, Y, 8 * Q, 8 * Q); x.font = '34px sans-serif'; for (let i = 0; i < 8; i++) { x.fillText('abcdefgh'[o.black ? 7 - i : i], X + i * Q + 36, Y + 8 * Q + 40); x.fillText(o.black ? i + 1 : 8 - i, X - 36, Y + i * Q + 58); }
+    };
+    if (fen) draw(fen, 170, 400); if (o.other) draw('8/8/8/3k4/8/3K4/3P4/8', 170, -420);
+    if (o.mark) { x.beginPath(); x.arc(950, 1070, 20, 0, 7); x.lineWidth = 3; if (o.mark === 'b') x.fill(); else x.stroke(); }
+    x.setTransform(1, 0, 0, 1, 0, 0); const g = x.createLinearGradient(0, 0, 1100, 1450); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.4)'); x.fillStyle = g; x.fillRect(0, 0, 1100, 1450);
+    return c.toDataURL('image/png');
+  }, [fen, o]);
+  return Buffer.from(url.split(',')[1], 'base64');
+}
+module.exports = { paper, serve, load, cc, li, world, mock, phone, setLs, idbGet, bar, sleep, idle, ghRead, chromium, moves };

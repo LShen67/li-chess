@@ -163,6 +163,17 @@
   .verdict.ok { color: var(--good); } .verdict.no { color: var(--bad); }
   /* game review */
   textarea { display: block; width: 100%; margin-top: 4px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); resize: vertical; }
+  /* a puzzle from paper (scan.js) */
+  .sc-pick { position: relative; cursor: pointer; } .sc-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; padding: 0; overflow: hidden; } .sc-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; } .btn.sc-pick { font-size: 15px; } .btn.sc-pick:not(.ghost) { color: var(--card); } .btn.ghost.sc-pick { color: var(--accent); }
+  .sc-busy { margin: 0; padding: 18px 0; color: var(--soft); }
+  .sc-photo { position: relative; margin: 0 auto; touch-action: none; } .sc-photo .sc-pic { display: block; width: 100%; height: 100%; border-radius: 8px; } .sc-photo svg { position: absolute; inset: 0; width: 100%; height: 100%; } .sc-out { fill: rgba(10, 16, 30, .45); fill-rule: evenodd; } .sc-in { fill: none; stroke: #2F7BFF; stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: .85; }
+  .sc-dot { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; } .sc-dot::before { content: ""; position: absolute; inset: 11px; border-radius: 50%; border: 3px solid #fff; background: #1E5BC6; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+  .sc-lens { position: absolute; top: 8px; left: 8px; width: 120px; height: 120px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .4); pointer-events: none; } .sc-lens.right { left: auto; right: 8px; }
+  .sc-two { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 14px 18px; } @media (max-width: 760px) { .sc-two { grid-template-columns: minmax(0, 1fr); } }
+  .sc-boardwrap { position: relative; } .sc-boardwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 6px; } .sc-boardwrap .board { max-width: none; } .sc-odd { box-shadow: inset 0 0 0 4px #F08A00; }
+  .sc-pal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-bottom: 12px; } .sc-pal button { display: grid; place-items: center; min-height: 44px; border: 0; border-radius: 9px; padding: 2px; background: var(--light-sq); } .sc-pal button:nth-child(n+7) { order: 1; } .sc-pal .sc-none { order: 0 !important; grid-row: 1 / span 2; grid-column: 7; font-size: 12px; font-weight: 600; color: #16213A; } .sc-pal img { width: 36px; height: 36px; } .sc-pal button:disabled { opacity: .45; cursor: default; } .sc-pal .on { box-shadow: inset 0 0 0 3px var(--accent); }
+  .sc-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 14px; font-weight: 600; color: var(--soft); } .sc-ask .seg { margin: 0 0 8px; } #scWrong { margin: 2px 0 10px; font-weight: 600; color: var(--bad); }
+  .alone [data-act=first], .alone [data-act=prev], .alone [data-act=next], .alone [data-act=last], .alone [data-act=key], .alone .rv-right > .card:nth-of-type(n+3), .alone .rv-how { display: none; }
   #rvSetup .rv-fold { display: none; } #rvSetup.folded .rv-fold { display: flex; } #rvSetup.folded .rv-form { display: none; }
   #rvRecent summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; padding: 10px 0; }
   .rv-chip { display: block; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 10px 12px; background: var(--tagbg); color: var(--ink); font-size: 14px; }
@@ -268,12 +279,15 @@
 
   <section class="tab" id="tab-review">
     <div class="card" id="rvSetup">
-      <div class="rv-fold row" style="justify-content:space-between"><span class="sub">Review a game move by move.</span><button class="btn ghost" type="button" id="rvAgain">Review another game</button></div>
+      <div class="rv-fold row" style="justify-content:space-between"><span class="sub">Review a game move by move.</span><span class="row"><label class="btn ghost sc-pick" id="scMore" hidden>📷 Scan another<input type="file" accept="image/*" capture="environment" data-scan></label><button class="btn ghost" type="button" id="rvAgain">Review another game</button></span></div>
       <div class="rv-form">
         <h3>Review a game move by move</h3>
         <label id="rvPickWrap" hidden>One of your games<select id="rvPick"></select></label>
         <label style="margin-top:12px">Or paste a Lichess link, or the game itself (PGN)<textarea id="rvPgn" rows="2" spellcheck="false" autocapitalize="off" placeholder='https://lichess.org/…   or   1. e4 c5 2. Nf3 …'></textarea></label>
         <div class="row" style="margin-top:10px"><button class="btn" id="rvGo" type="button">Review this game</button></div>
+        <h3 style="margin-top:20px">Or a puzzle from paper</h3>
+        <div class="row"><label class="btn sc-pick">📷 Take a picture<input type="file" accept="image/*" capture="environment" data-scan></label><label class="btn ghost sc-pick">Choose a picture<input type="file" accept="image/*" data-scan></label></div>
+        <p class="note">One printed diagram, from straight above, with all four corners in view. The picture stays on this device.</p>
         <details class="more" id="rvAdv"><summary>Advanced: depth, engine and speed</summary>
         <div class="row" style="align-items:flex-end">
           <label style="min-width:190px">How deep<select id="rvDepth"><option value="15">Smart (recommended)</option><option value="12">Quick</option><option value="16">Deep</option><option value="20">Deepest</option><option value="24">Maximum</option></select></label>
@@ -295,7 +309,8 @@
       <button class="btn ghost" type="button" id="rvStop" style="float:right; margin:8px 0 0 10px" hidden>Stop</button>
       <p class="note" id="rvStatus" aria-live="polite">Stockfish checks every move, on this device.</p>
     </div>
-    <div id="rvOut" hidden>
+    <div class="card" id="scBox" style="margin-top:14px;scroll-margin-top:72px" hidden></div>
+    <div id="rvOut" style="scroll-margin-top:62px" hidden>
       <p class="card" id="rvStory" style="margin:14px 0 0" hidden></p>
       <button class="btn ghost" type="button" id="rvBack" style="margin:14px 0 0;scroll-margin-top:72px" hidden>‹ Back to practice</button>
       <div class="rv">
@@ -320,6 +335,7 @@
         <div class="rv-right">
           <div class="card" id="rvCoach"></div>
           <div class="card" id="rvDeepBox" hidden><div class="row" style="justify-content:space-between"><h3 style="margin:0">Deeper look</h3><button class="btn ghost" type="button" id="rvDeepGo">Look deeper at this position</button></div><div id="rvDeep"></div></div>
+          <button class="btn ghost" type="button" id="scBack" hidden>Change the position</button>
           <div class="card"><h3>White's winning chances</h3><div class="rv-graph" id="rvGraph"></div></div>
           <div class="card" id="rvSummary"></div>
           <div class="card"><h3>Moves</h3><div class="rv-moves" id="rvMoves"></div></div>
@@ -349,7 +365,7 @@
     Games come from the <a href="https://www.chess.com/news/view/published-data-api" target="_blank" rel="noopener">Chess.com Published-Data API</a> and the
     <a href="https://lichess.org/api" target="_blank" rel="noopener">Lichess API</a>, straight to this device. Analysis by
     <a href="https://stockfishchess.org/" target="_blank" rel="noopener">Stockfish</a> 19 lite (GPL-3, via stockfish.js), running in your browser. Move rules by chess.js (BSD-2).
-    Pieces by Colin M.L. Burnett (GPLv2+). Mistake sizes use Lichess's win-percentage scale. Opening names from lichess-org/chess-openings (public domain). See <a href="LICENSES.md">licences</a>.
+    Pieces by Colin M.L. Burnett (GPLv2+). Printed diagrams are read on your device by networks made for this app. Mistake sizes use Lichess's win-percentage scale. Opening names from lichess-org/chess-openings (public domain). See <a href="LICENSES.md">licences</a>.
   </footer>
 </div>
 <script>
