@@ -454,10 +454,20 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
   // A position without a game, such as one read from paper (scan.js): moves can be tried on it; nothing of it is saved
   function openPosition(fen, flip) {
+    $('rvTurnWhy').hidden = true;
     show({ meta: { white: 'White', black: 'Black' }, fens: [fen], played: [], clocks: [], bookTo: -1, opening: '', ev: [null], info: [null], cls: [], ply: 0, flip: !!flip, arrow: true, depth: 0, done: true, alone: true, odd: fen.split(' ')[1] === 'b' });
     $('rvStop').hidden = true;
     status('A position on its own. Nothing here is saved.', 0);
   }
+  $('rvTurn').onclick = (e) => {   // who moves first in it
+    const b = e.target.closest('[data-first]'), t = b && b.getAttribute('data-first');
+    if (!t || !R || !R.alone || (t === 'b') === R.odd) return;
+    const to = api.other(t), again = !!deep || R.shown != null, flip = R.flip;
+    if (to.why) { $('rvTurnWhy').textContent = to.why; $('rvTurnWhy').hidden = false; return; }
+    openPosition(to.fen, flip);
+    $('rvDeep').innerHTML = '';
+    if (again) lookDeeper();   // the best moves were on the board: now those of the other side
+  };
   async function prepare(moves, meta, clocks) {
     if (!BOOK) { try { BOOK = await (await fetch('vendor/openings.json')).json(); } catch (e) { BOOK = {}; } }
     return build(moves, meta, clocks);
@@ -629,7 +639,8 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvStory').hidden = !t;
     $('rvStory').textContent = t;
     drawTry(); drawCoach();
-    $('scMore').hidden = $('scBack').hidden = !R.alone;
+    $('scMore').hidden = $('scBack').hidden = $('rvTurn').hidden = !R.alone;
+    if (R.alone) for (const b of $('rvTurn').querySelectorAll('[data-first]')) b.setAttribute('aria-pressed', (b.getAttribute('data-first') === 'b') === R.odd);
     $('rvOut').classList.toggle('alone', !!R.alone);   // a position on its own has no graph, no table and no list of moves
     if (!R.alone) { drawGraph(); drawSummary(); drawMoves(); }
     $('rvDeepBox').hidden = !R.done;
