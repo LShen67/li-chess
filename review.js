@@ -453,8 +453,9 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     draw();
   }
   // A position without a game, such as one read from paper (scan.js): moves can be tried on it; nothing of it is saved
-  // The best moves in it are shown straight away, and get better while the engine looks deeper; with the arrows off it is left alone
-  function openPosition(fen, flip, arrow = true) {
+  // It opens without arrows, for whoever wants to find the move alone. With them, the best moves are shown straight away, and get
+  // better while the engine looks deeper
+  function openPosition(fen, flip, arrow = false) {
     $('rvTurnWhy').hidden = true;
     show({ meta: { white: 'White', black: 'Black' }, fens: [fen], played: [], clocks: [], bookTo: -1, opening: '', ev: [null], info: [null], cls: [], ply: 0, flip: !!flip, arrow, depth: 0, done: true, alone: true, odd: fen.split(' ')[1] === 'b' });
     $('rvStop').hidden = true;
@@ -622,7 +623,8 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       lines = '<line stroke-width="' + w.toFixed(2) + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + (x1 + (x2 - x1) * end).toFixed(2) + '" y2="' + (y1 + (y2 - y1) * end).toFixed(2) + '" marker-end="url(#rvHead' + k + ')"/>' + lines;   // the best on top
     });
     movable();
-    $('rvCtl').querySelector('[data-act=arrow]').setAttribute('aria-pressed', r.arrow);
+    const ab = $('rvCtl').querySelector('[data-act=arrow]');
+    ab.setAttribute('aria-pressed', r.arrow); ab.textContent = !R.alone ? 'Arrows' : r.arrow ? 'Hide arrows' : 'Show arrows';
     $('rvArrows').innerHTML = '<defs>' + heads + '</defs>' + lines;
     findThird();
     // evaluation bar: White's share from the bottom (or the top when the board is turned)
@@ -649,9 +651,10 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (!deep) $('rvDeepGo').textContent = deepName();
   }
 
+  const secret = () => !!(T && R.alone && !R.arrow);
   function drawCoach() {
     const r = view(), i = r.ply - 1, el = $('rvCoach');
-    if (i < 0 && r.alone) { el.innerHTML = '<h3>' + (r.odd ? 'Black' : 'White') + ' to move</h3><p class="sub" style="margin:0">' + (r.arrow ? 'The arrows are the best moves: the thicker, the better. They can still change while the engine looks deeper. To find the move yourself first, tap Arrows to hide them.' : 'Find the move yourself: play it on the board. Tap Arrows to see the best ones.') + '</p>'; return; }
+    if (i < 0 && r.alone) { el.innerHTML = '<h3>' + (r.odd ? 'Black' : 'White') + ' to move</h3><p class="sub" style="margin:0">' + (r.arrow ? 'The arrows are the best moves: the thicker, the better. They can still change while the engine looks deeper.' : 'Find the best move: play it on the board. If you are stuck, tap Show arrows.') + '</p>'; return; }
     if (i < 0) {
       el.innerHTML = '<h3>' + esc(r.opening || 'Start of the game') + '</h3><p class="sub" style="margin:0">' + (r.done ? 'Step through with the arrows, or tap a move, a point on the graph or a number in the table.' : 'Stockfish is checking each move. You can step through while it works.') + '</p>';
       return;
@@ -669,6 +672,11 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     else if (c.kind === 'excellent' || c.kind === 'good') say = 'Fine. The engine slightly prefers ' + bestSan + '.';
     else if (c.kind === 'miss') say = c.hadMate && pts <= 10 ? 'There was a forced mate, starting with ' + bestSan + '.' : 'The other side had just gone wrong, and ' + bestSan + ' would have punished it. This let about ' + pts + ' points of winning chances go.';
     else say = bestSan + ' was better. This cost about ' + pts + ' points of winning chances' + (r.ev[i + 1].mate != null && ((mv.color === 'w') === (r.ev[i + 1].mate < 0)) ? ', and it allows mate in ' + Math.abs(r.ev[i + 1].mate) : '') + '.';
+    if (secret()) {   // whoever looks for the move alone hears how good theirs was, not what it should have been
+      const fine = c.isBest || ['brilliant', 'great', 'best', 'forced'].includes(c.kind);
+      el.innerHTML = '<div class="rv-head">' + badge(c.kind, true) + '<div><b>' + esc(name) + '</b> is ' + k.text + '</div></div><p style="margin:8px 0 0">' + (i > T.base ? '' : fine ? 'You found it!' : ['excellent', 'good'].includes(c.kind) ? 'That works too, but there is something a little better. ' : 'There is something better. Take it back and try again. ') + (i === T.base && fine ? '' : 'Tap Show arrows to see the best moves.') + '</p>';
+      return;
+    }
     const line = best && !c.isBest && c.kind !== 'book' ? '<p class="rv-line"><b>Better:</b> ' + esc(sanLine(r.fens[i], best.pv, 8)) + ' <span class="note">(' + fmt(best) + ')</span></p>' : '';
     const follow = r.info[i + 1] && r.info[i + 1].lines[0] && (T || c.isBest || c.kind === 'book') ? '<p class="rv-line"><b>' + (T ? 'Likely reply:' : 'Then:') + '</b> ' + esc(sanLine(r.fens[i + 1], r.info[i + 1].lines[0].pv, 6)) + '</p>' : '';
     const list = three(r, i), did = mv.from + mv.to + (mv.promotion || '');
@@ -788,7 +796,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (!t) { el.innerHTML = '<p class="note" style="margin:0">' + (R.alone ? 'Move a piece, for either side, and the engine tells you what it thinks.' : 'Want to try something else? Move a piece, and the engine tells you what it thinks.') + '</p>'; return; }
     const i = t.ply - 1, c = i >= t.base ? t.cls[i] : null, name = i >= t.base ? moveNo(i) + ' ' + t.played[i].san : '', c2 = new Chess(t.fens[t.ply]), next = t.info[t.ply] && t.info[t.ply].lines[0];
     const over = c2.isCheckmate() ? ' Checkmate!' : c2.isGameOver() ? ' The game would be a draw.' : '';
-    const bare = (k, l) => sanLine(t.fens[k], l.pv, 1).replace(/^\d+(\.|…) /, ''), was = c && c.loss > 5 && t.info[i].lines[0], more = c ? (was ? ' ' + esc(bare(i, was)) + ' was better.' : '') + (next && next.pv.length ? ' Likely reply: ' + esc(bare(t.ply, next)) + '.' : '') : '';
+    const bare = (k, l) => sanLine(t.fens[k], l.pv, 1).replace(/^\d+(\.|…) /, ''), was = c && c.loss > 5 && !secret() && t.info[i].lines[0], more = c ? (was ? ' ' + esc(bare(i, was)) + ' was better.' : '') + (next && next.pv.length ? ' Likely reply: ' + esc(bare(t.ply, next)) + '.' : '') : '';
     const line = t.played.slice(t.base).map((m, k) => { const n = t.base + k; return '<button type="button" class="rv-mv' + (n + 1 === t.ply ? ' on' : '') + '" data-try="' + (n + 1) + '">' + (k && (n + (R.odd ? 1 : 0)) % 2 ? '' : moveNo(n) + ' ') + esc(m.san) + (t.cls[n] ? badge(t.cls[n].kind) : '') + '</button>'; }).join('');
     el.innerHTML = '<div class="rv-say" aria-live="polite">' + (name ? (c ? badge(c.kind, true) : '') + '<span><b>' + esc(name) + '</b>' + (c ? ' is ' + KINDS[c.kind].text + '.' + over + more : tryNote ? '' : ': the engine is thinking…') + (tryNote ? ' <span class="note">' + tryNote + '</span>' : '') + '</span>' : '<span>Back where you started trying.</span>') + '</div>' +
       '<div class="rv-line2">' + line + '</div><div class="row"><button type="button" class="btn ghost" data-act2="undo">Take back</button><button type="button" class="btn ghost" data-act2="reply"' + (next && next.pv.length ? '' : ' disabled') + '>Play best ' + (i >= t.base ? 'reply' : 'move') + '</button><button type="button" class="btn" data-act2="leave">Back to the ' + (R.alone ? 'position' : 'game') + '</button></div>';
