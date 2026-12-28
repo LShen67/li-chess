@@ -318,6 +318,22 @@ const tests = {
     const g = await page.evaluate(() => ({ room: document.getElementById('rvGraph').clientWidth, svg: +document.querySelector('#rvGraph svg').getAttribute('width'), page: document.documentElement.scrollWidth })); check('closed again: the game\'s graph fits the screen', g.room > 0 && g.svg <= g.room && g.page <= 412, JSON.stringify(g));
     await scan(); await page.click('[data-sc=go]'); await H.sleep(200); const say = await page.evaluate(() => { document.getElementById('rvDeepGo').click(); return document.querySelector('[data-act=arrow]').textContent; }); check('Show the best moves: the other button knows at once', say === 'Hide arrows', say);
   },
+  async 'a puzzle from paper: a missing row, a pawn that becomes a knight, and your own move'({ br, url, w }) {
+    const { page } = await H.phone(br, w), input = 'input[data-scan]:not([capture])'; w.cc.kid = [H.cc('Kid', Date.now() - D)]; await H.setLs(page, kid()); await page.goto(url); await H.idle(page); await page.click('[data-tab=review]');
+    const scan = async (fen, o) => { await page.setInputFiles(input, { name: 'a.png', mimeType: 'image/png', buffer: await H.paper(page, fen, o) }); await page.waitForFunction(() => document.querySelector('#scBox p.sc-busy'), null, { timeout: 5000 }).catch(() => {}); await page.waitForSelector('#scBoard, .sc-photo', { timeout: 60000 }); };
+    const FEN = 'r1bqk2r/ppp2ppp/2n2n2/3pp3/1b2P3/2NP1N2/PPP2PPP/R1BQKB1R'; await scan(FEN, { short: true });
+    const s = await page.evaluate(() => chessCoachDebug.scan()), want = FEN.replace(/\//g, '').replace(/\d/g, (n) => ' '.repeat(+n)).split('').map((c) => c.trim()), rest = s.cells.filter((_, k) => k % 8).join('.') === want.filter((_, k) => k % 8).join('.');
+    check('a photo without the first column: the other seven are read', rest, s.cells.map((c) => c || '-').join('')); check('and the missing one is left to fill in', s.cells.every((c, k) => k % 8 || (!c && s.unsure[k])) && /One row of the board isn't in the picture/.test(await page.textContent('#scBox')));
+    await page.click('[data-sc=frame]'); check('its frame stays on the photo', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && chessCoachDebug.scan().quad.every((p) => p[0] >= 0))); await page.click('[data-sc=close]');
+    await scan('7k/P7/8/8/8/8/8/K7', {}); await page.click('[data-sc=go]'); await page.click('#rvBoard [data-sq=a7]'); await page.click('#rvBoard [data-sq=a8]');
+    check('a pawn at the end: the player is asked', (await page.locator('.promo [data-p]').count()) === 4 && !(await page.evaluate(() => chessCoachDebug.tried()))); await page.click('.promo [data-p=n]');
+    const T = await page.evaluate(() => chessCoachDebug.tried().played[0].san); check('and it becomes a knight', T === 'a8=N' && (await page.locator('.promo').count()) === 0, T);
+    await page.click('[data-act2=leave]'); await page.click('#rvBoard [data-sq=a7]'); await page.click('#rvBoard [data-sq=a8]'); await page.click('.promo-no'); check('or changes their mind', (await page.locator('.promo').count()) === 0 && !(await page.evaluate(() => chessCoachDebug.tried())));
+    const judged = () => page.waitForFunction(() => { const t = chessCoachDebug.tried(); return t && t.cls[t.ply - 1] && !t.busy && !t.note; }, null, { timeout: 15000 }).catch(() => {});
+    await page.click('#rvBoard [data-sq=a1]'); await page.click('#rvBoard [data-sq=b2]'); await judged(); const his = await page.isEnabled('[data-act2=reply]'); await page.click('[data-act2=reply]'); await judged();
+    check('without arrows the engine plays the other side only', his && !(await page.isEnabled('[data-act2=reply]')) && (await page.textContent('[data-act2=reply]')) === 'Your move', await page.textContent('#rvTry'));
+    await page.click('#rvCtl [data-act=arrow]'); check('with arrows it plays either', await page.isEnabled('[data-act2=reply]') && (await page.textContent('[data-act2=reply]')) === 'Play best reply');
+  },
 };
 (async () => {
   await H.load(); const br = await H.chromium.launch(), todo = Object.entries(tests).filter(([n]) => !only || n.includes(only));

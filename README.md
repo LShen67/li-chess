@@ -56,7 +56,7 @@ The charts take every analysed game in sets of 20 (`setSize` in `history.js`), a
 
 With two or more players, a report also shows its player side by side with the others over the last 30 games of each (`versus.js`). It isn't shown to a player whose hunt has a limit.
 
-In Review any other move can be tried by moving a piece (`play.js` moves them, `tryMove` in `review.js` judges them): a quick look, then a closer one, as in a smart review. What is tried lives in a copy of the game, never in the saved review.
+In Review any other move can be tried by moving a piece (`play.js` moves them and asks what a pawn at the end becomes, `tryMove` in `review.js` judges them): a quick look, then a closer one, as in a smart review. What is tried lives in a copy of the game, never in the saved review.
 
 Games from a tournament (`src: 'Tournament'`) come from no account, so they are kept in a player's list whatever the sites send, by every device, and count as recent for a year.
 
@@ -71,7 +71,7 @@ Today's game first (`limit.js`): with the hunt limit on, the caves stay shut eac
 
 Lessons to watch (`videos.js`): YouTube videos a grown-up picks for a player, kept with the player's progress and synced. They show on the Report, where they are added and removed, and in the hunt, where they stay open while the caves wait for the day's game. Only YouTube links are taken.
 
-A puzzle from paper (`scan.js`, on the Review tab): a photo or screenshot of a printed diagram becomes a position on the board. `see.js` finds the board and reads the 64 squares with three small networks (`see.bin`, 0.9 MB), on the device; the picture is never sent or kept. Squares it isn't sure of get an orange edge, any square can be changed, and a circle beside the diagram, open or filled, says whose move it is; two tabs, there and above the board in Review, change that. The position opens in Review as one without a game (`openPosition` in `review.js`): moves can be tried, and the engine says how good they are without giving the best one away. Show arrows draws the best three at once from a quick look by the small engine, and they change as the device's own engine looks deeper (up to a minute, `bestNow`). Nothing is saved. How the networks were made: `tools/see`.
+A puzzle from paper (`scan.js`, on the Review tab): a photo or screenshot of a printed diagram becomes a position on the board. `see.js` finds the board and reads the 64 squares with three small networks (`see.bin`, 0.9 MB), on the device; the picture is never sent or kept. When the photo ends one row too early, light and dark squares don't take turns in the frame (`even`): it is then extended past the edge, and the missing row is left to fill in. Squares it isn't sure of get an orange edge, any square can be changed, and a circle beside the diagram, open or filled, says whose move it is; two tabs, there and above the board in Review, change that. The position opens in Review as one without a game (`openPosition` in `review.js`): moves can be tried, and the engine says how good they are without giving the best one away. Show arrows draws the best three at once from a quick look by the small engine, and they change as the device's own engine looks deeper (up to a minute, `bestNow`). Nothing is saved. How the networks were made: `tools/see`.
 
 ## Tests
 

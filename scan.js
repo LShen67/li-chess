@@ -1,7 +1,7 @@
 // A puzzle from paper: a photo of a printed diagram becomes a position that Review can analyse. see.js does the looking;
 // this is the screen around it. The photo never leaves the device, and isn't kept.
 import { Chess } from './vendor/chess.js';
-import { unpack, find, edged, closer, fit, read, fromBlack, marker, lay } from './see.js';
+import { unpack, find, edged, closer, fit, read, fromBlack, marker, lay, even, stretched, outside } from './see.js';
 
 const START = { K: 60, R: [56, 63], k: 4, r: [0, 7] };   // where kings and rooks begin, as seen from White's side
 const NAMES = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
@@ -43,7 +43,7 @@ export function whoMoves(cells, black, mark) {
 /* ----- the screen ----- */
 export function initScan({ $, open, cover }) {   // cover(true): what else is on the page makes room; cover(false): it comes back
   const box = $('scBox');
-  let nets = null, pic = null, colour = null, boards = [], quad = null, cells = [], unsure = [], black = false, turn = 'w', sel = -1, job = 0, photo = false, picking = 0, mark = null, chosen = false;
+  let nets = null, pic = null, colour = null, boards = [], quad = null, cells = [], unsure = [], black = false, turn = 'w', sel = -1, job = 0, photo = false, picking = 0, mark = null, chosen = false, missing = false;
   let opened = null;   // what was opened in Review, as it was then: another picture, or changes nobody asked to analyse, leave it alone
   const copy = (s) => ({ ...s, cells: s.cells.slice(), unsure: s.unsure.slice(), quad: s.quad.slice() });
   // The reader is fetched when the app opens, not when a picture comes: just back from the camera a phone may have no network for
@@ -117,8 +117,8 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
           busy('Reading the pieces…');
           await breathe();
           if (mine !== job) return;
-          const near = closer(net, p, b.q), got = near && read(net, pic, near.q);
-          if (!got || got.trust < 0.6 || got.squares.filter((s) => s.piece).length < 2) continue;
+          const near = closer(net, p, b.q), first = near && read(net, pic, near.q), got = first && first.trust >= 0.6 ? complete(net, first) : null;
+          if (!got || got.cut || got.squares.filter((s) => s.piece).length < 2) continue;
           accept(got);
           return;
         }
@@ -127,6 +127,16 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
       frame('No whole board could be read. Put the four corners on the corners of the board, or take the picture again: from straight above, sharp and with enough light.');
     } catch (e) { if (mine === job) failed(e); }
   }
+  // A photo that ends one row or column too early: the frame is made whole again, and what lies outside is left for the person
+  // to fill in. cut: a part is missing, and it can't be worked out which
+  function complete(net, got) {
+    if (even(pic, got.q) >= 0.8) return got;
+    const s = stretched(pic, got.q);
+    if (!s) return got;
+    if (s.e < 0.8) return { ...got, cut: true };
+    const all = read(net, pic, s.q), out = outside(pic, all.q);
+    return { ...all, missing: out.some(Boolean), squares: all.squares.map((x, i) => (out[i] ? { piece: '', sure: 0 } : x)) };
+  }
   async function look(mine) {   // reads what is inside the frame, once it has been put in its place by hand
     busy('Reading the pieces…');
     await breathe();
@@ -134,10 +144,10 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
     const net = await load();
     let got = read(net, pic, quad);
     if (got.trust < 0.97) { const other = read(net, pic, fit(net, pic, quad)); if (other.trust > got.trust) got = other; }   // fingers are not exact
-    accept(got);
+    accept(complete(net, got));
   }
   function accept(got) {
-    quad = got.q;
+    quad = got.q; missing = !!got.missing;
     cells = got.squares.map((s) => s.piece); unsure = got.squares.map((s) => s.sure < 0.8);
     black = fromBlack(got.squares);
     mark = marker(pic, quad); chosen = false;
@@ -149,6 +159,7 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
   /* the photo, with a frame that can be moved */
   function frame(text) {
     if (!quad) { const s = Math.min(pic.w, pic.h) * 0.8, x = (pic.w - s) / 2, y = (pic.h - s) / 2; quad = [[x, y], [x + s, y], [x + s, y + s], [x, y + s]]; }
+    quad = quad.map(keepIn);   // a corner may lie outside the photo
     box.hidden = false;
     box.innerHTML = '<h3>Where is the board?</h3><p class="sub" style="margin:0 0 10px">' + text + '</p><div class="sc-photo" style="aspect-ratio:' + pic.w + '/' + pic.h + ';max-width:min(100%,calc(62vh*' + (pic.w / pic.h).toFixed(4) + '))"><svg viewBox="0 0 ' + pic.w + ' ' + pic.h + '" aria-hidden="true"><path class="sc-out"/><path class="sc-in"/></svg>' +
       quad.map((_, i) => '<button type="button" class="sc-dot" data-dot="' + i + '" aria-label="' + ['Top left', 'Top right', 'Bottom right', 'Bottom left'][i] + ' corner. Move it with the arrow keys."></button>').join('') + '<canvas class="sc-lens" width="240" height="240" hidden></canvas></div>' +
@@ -208,7 +219,7 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
   function result() {
     box.hidden = false;
     const n = cells.filter(Boolean).length, odd = unsure.filter(Boolean).length;
-    box.innerHTML = '<h3>Who moves first?</h3>' + turnTabs('data-turn') + '<p class="note" id="scWhy"></p><h3 style="margin-top:14px">Is this the position?</h3><p class="sub" style="margin:0 0 10px">' + n + ' pieces read. ' + (odd ? (odd === 1 ? 'One square wasn\'t clear: it has' : odd + ' squares weren\'t clear: they have') + ' an orange edge. ' : '') + 'Tap a square to change it.</p>' +
+    box.innerHTML = '<h3>Who moves first?</h3>' + turnTabs('data-turn') + '<p class="note" id="scWhy"></p><h3 style="margin-top:14px">Is this the position?</h3><p class="sub" style="margin:0 0 10px">' + n + ' pieces read. ' + (missing ? 'One row of the board isn\'t in the picture: its squares have an orange edge. Put in what stands there. ' : odd ? (odd === 1 ? 'One square wasn\'t clear: it has' : odd + ' squares weren\'t clear: they have') + ' an orange edge. ' : '') + 'Tap a square to change it.</p>' +
       '<div class="sc-two"><div class="sc-boardwrap"><div class="board" id="scBoard"></div><canvas id="scFlat" width="480" height="480" hidden></canvas></div><div class="sc-side"><div class="sc-pal" id="scPal"></div>' +
       '<div class="sc-ask"><span id="scSideName">At the bottom</span><div class="seg" role="group" aria-labelledby="scSideName"><button type="button" data-side="w">White\'s side</button><button type="button" data-side="b">Black\'s side</button></div></div>' +
       '<p id="scWrong" aria-live="polite" hidden></p><div class="row"><button type="button" class="btn" data-sc="go">Analyse this position</button><button type="button" class="btn ghost" data-sc="photo" aria-pressed="false">Show the photo</button></div>' +
@@ -247,7 +258,7 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
     else if (act === 'retry') search(++job);
     else if (act === 'frame') { frame('Drag the corners to the corners of the board' + (boards.length > 1 ? ', or tap another diagram.' : '.')); box.scrollIntoView(); }   // the button was far below: from there only the lower corners are in view
     else if (act === 'photo') { photo = !photo; paint(); }
-    else if (act === 'go') { opened = copy({ cells, unsure, quad, black, turn, mark, chosen, boards, pic, colour }); box.hidden = true; open(fenOf(cells, black, turn), black); }
+    else if (act === 'go') { opened = copy({ cells, unsure, quad, black, turn, mark, chosen, boards, pic, colour, missing }); box.hidden = true; open(fenOf(cells, black, turn), black); }
     else if (sq != null) { sel = sel === +sq ? -1 : +sq; paint(); const b = box.querySelector('[data-i="' + sq + '"]'); if (b) b.focus({ preventScroll: true }); }
     else if (put != null && sel >= 0) { const was = sel; cells[sel] = put; unsure[sel] = false; sel = -1; if (!chosen) turn = whoMoves(cells, black, mark); paint(); const b = box.querySelector('[data-i="' + was + '"]'); if (b) b.focus({ preventScroll: true }); }
     else if (t) { turn = t; chosen = true; paint(); }
@@ -268,7 +279,7 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
   }
   function back() {   // to the checking screen, with the position that is open in Review
     if (!opened) return;
-    ({ cells, unsure, quad, black, turn, mark, chosen, boards, pic, colour } = copy(opened));
+    ({ cells, unsure, quad, black, turn, mark, chosen, boards, pic, colour, missing } = copy(opened));
     sel = -1;
     cover(true); result(); box.scrollIntoView({ block: 'nearest' });
   }

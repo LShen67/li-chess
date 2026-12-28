@@ -163,6 +163,7 @@
   .verdict.ok { color: var(--good); } .verdict.no { color: var(--bad); }
   /* game review */
   textarea { display: block; width: 100%; margin-top: 4px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); resize: vertical; }
+  .promo { position: absolute; inset: 0; margin: auto; z-index: 6; display: flex; width: min(96%, 330px); height: 76px; padding: 8px; gap: 6px; border-radius: 14px; background: var(--card); box-shadow: 0 6px 24px rgba(0, 0, 0, .45); } .promo button { flex: 1 1 0; min-width: 44px; display: grid; place-items: center; padding: 2px; border: 0; border-radius: 10px; background: var(--light-sq); } .promo img { width: 46px; height: 46px; } .promo .promo-no { flex: 0 0 44px; min-width: 0; background: none; color: var(--soft); font-size: 18px; }
   /* a puzzle from paper (scan.js) */
   .sc-pick { position: relative; cursor: pointer; } .sc-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; padding: 0; overflow: hidden; } .sc-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; } .btn.sc-pick { font-size: 15px; } .btn.sc-pick:not(.ghost) { color: var(--card); } .btn.ghost.sc-pick { color: var(--accent); }
   .sc-busy { margin: 0; padding: 18px 0; color: var(--soft); }
@@ -347,7 +348,7 @@
       <details class="card rv-how"><summary>How moves are labelled</summary>
         <p>A <b>smart</b> review checks every move quickly, then looks closely only at the turning points: moves that cost something, and the best chances found or missed. <b>Quick</b>, <b>Deep</b>, <b>Deepest</b> and <b>Maximum</b> look 12, 16, 20 and 24 half-moves ahead at every move. Only the strongest review of each game is kept.</p>
         <p>Each move is compared with Stockfish's best move, by how much it changes the chance of winning (Lichess's published scale, 0 to 100).</p>
-        <p>Move a piece on the board to try another move, for either side. It is judged like a smart review: a quick look, then a closer one. A pawn that reaches the end becomes a queen. Nothing you try changes the saved review.</p>
+        <p>Move a piece on the board to try another move, for either side. It is judged like a smart review: a quick look, then a closer one. When a pawn reaches the end, choose what it becomes. Nothing you try changes the saved review.</p>
         <p>The arrows are the three best moves in the position before the one just played (in a puzzle from paper: in the position itself, from a quick look at first and then a deeper one, once Show arrows is tapped): the thicker the arrow, the stronger the move.</p>
         <ul>
           <li><b>Best</b>: the engine's top move, or one that loses nothing. <b>Excellent</b>: up to 2 points lost. <b>Good</b>: up to 5.</li>

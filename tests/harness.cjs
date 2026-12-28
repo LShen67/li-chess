@@ -102,6 +102,7 @@ async function paper(page, fen, o) {
     const other = (w, h, f) => { const n = document.createElement('canvas'), y = n.getContext('2d'); n.width = w; n.height = h; f(y); y.drawImage(c, 0, 0); return n.toDataURL('image/png'); };
     if (o.edge) return other(8 * Q, 8 * Q, (y) => y.translate(-170, -400));   // nothing but the board, as in a screenshot
     if (o.cut) return other(700, 1450, (y) => y.translate(-400, 0));   // the left of the board is missing
+    if (o.short) return other(840, 1450, (y) => y.translate(-260, 0));   // the photo ends where the second column begins
     if (o.side) return other(1450, 1100, (y) => { y.translate(0, 1100); y.rotate(-Math.PI / 2); });   // the phone was held the other way
     return c.toDataURL('image/png');
   }, [fen, o]);

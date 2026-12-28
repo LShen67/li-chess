@@ -179,6 +179,30 @@ export function read(net, pic, q) {
   }
   return { q: best.q, trust: Math.exp(best.t), squares: best.list };
 }
+// Do light and dark squares take turns in this frame, as they should? 1: everywhere; near 0: it isn't 8 by 8, so a row is missing.
+// Looks at the corners of the squares, where pieces seldom reach; squares outside the photo don't count
+export function even(pic, q) {
+  const to = lay(q), { g, w, h } = pic, m = [];
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    let s = 0, n = 0;
+    for (const v0 of [0.14, 0.86]) for (const u0 of [0.14, 0.86]) for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) {
+      const [x, y] = to((c + u0 + i * 0.035) / 8, (r + v0 + j * 0.035) / 8), a = Math.floor(x), b = Math.floor(y);
+      if (a >= 0 && b >= 0 && a < w && b < h) { s += g[b * w + a]; n++; }
+    }
+    m.push(n > 60 ? s / n : null);
+  }
+  let sum = 0, all = 0;
+  for (let i = 0; i < 64; i++) for (const k of [i % 8 < 7 ? i + 1 : -1, i < 56 ? i + 8 : -1]) if (k > 0 && m[i] != null && m[k] != null) { const d = (m[i] - m[k]) * (((i >> 3) + i) % 2 ? -1 : 1); sum += d; all += Math.abs(d); }
+  return all ? Math.abs(sum) / all : 0;
+}
+// A frame around seven rows or columns, because the photo ends there: the frame of the whole board, with one of them outside
+export function stretched(pic, q) {
+  const to = lay(q), s = wide(q) / 8, off = (a, b) => Math.min(...[a, b].map(([x, y]) => Math.min(x, y, pic.w - x, pic.h - y))) < s * 0.6, k = 8 / 7, out = [];
+  for (const [a, b, u0, v0, u1, v1] of [[0, 1, 0, 1 - k, 1, 1], [1, 2, 0, 0, k, 1], [2, 3, 0, 0, 1, k], [3, 0, 1 - k, 0, 1, 1]]) if (off(q[a], q[b])) { const z = [to(u0, v0), to(u1, v0), to(u1, v1), to(u0, v1)], e = even(pic, z); if (z.every((p) => p.every(Number.isFinite))) out.push({ q: z, e }); }
+  return out.sort((a, b) => b.e - a.e)[0] || null;
+}
+// Which squares of a frame lie outside the photo
+export const outside = (pic, q) => { const to = lay(q); return Array.from({ length: 64 }, (_, i) => { const [x, y] = to(((i & 7) + 0.5) / 8, ((i >> 3) + 0.5) / 8); return x < 0 || y < 0 || x >= pic.w || y >= pic.h; }); };
 // Is the diagram drawn from Black's side? White's pawns stand nearer to White's edge of the board than Black's do
 export function fromBlack(list) {
   const rows = (k) => list.map((s, i) => (s.piece === k ? i >> 3 : -1)).filter((r) => r >= 0), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
