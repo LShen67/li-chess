@@ -3,7 +3,7 @@
 'use strict';
 const H = require('./harness.cjs'), D = 864e5, only = process.argv[2];
 let failed = 0;
-const check = (name, ok, more) => { if (!ok) failed++; console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (more == null ? '' : '   [' + String(more).replace(/\s+/g, ' ').slice(0, 700) + ']')); };
+const check = (name, ok, more) => { if (!ok) failed++; console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (more == null ? '' : '   [' + String(more).replace(/\s+/g, ' ').slice(0, 220) + ']')); };
 const LAPTOP = { viewport: { width: 1366, height: 768 }, isMobile: false, hasTouch: false, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140 Safari/537.36' };
 const KEY = { key: 'github_pat_' + 'x'.repeat(30) }, kid = (o) => ({ user: { cc: 'Kid', li: '', max: '300', at: 1 }, ...o });
 const look = async (p) => { await H.idle(p); await p.click('#newGo'); await H.sleep(400); await H.idle(p); };
@@ -335,12 +335,22 @@ const tests = {
     check('without arrows the engine plays the other side only', his && !(await page.isEnabled('[data-act2=reply]')) && (await page.textContent('[data-act2=reply]')) === 'Your move', await page.textContent('#rvTry'));
     await page.click('#rvCtl [data-act=arrow]'); check('with arrows it plays either', await page.isEnabled('[data-act2=reply]') && (await page.textContent('[data-act2=reply]')) === 'Play best reply');
   },
+  async 'boards on a tablet, and on a phone on its side'({ br, url, w }) {
+    for (let k = 1; k < 5; k++) w.cc.kid.push(H.cc('Kid', Date.now() - k * D, { n: 40, res: 'resigned' }));
+    const at = async (viewport) => {
+      const { page } = await H.phone(br, w, '', { ctx: { viewport } }); await H.setLs(page, kid()); await page.goto(url); await look(page); await page.click('[data-tab=review]'); await page.waitForSelector('.rv-chip', { timeout: 15000 }); await page.click('.rv-chip'); await page.waitForSelector('#rvBoard [data-sq]');
+      const size = (id) => page.evaluate((id) => { const b = document.getElementById(id).getBoundingClientRect(), t = document.querySelector('.tabs').getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), wide: document.documentElement.scrollWidth > innerWidth, tabs: Math.round(t.height) }; }, id), rv = await size('rvBoard');
+      await page.setInputFiles('input[data-scan]:not([capture])', { name: 'a.png', mimeType: 'image/png', buffer: await H.paper(page, '4k3/pp6/8/3n4/8/8/PP3R2/4K3', {}) }); await page.waitForSelector('#scBoard', { timeout: 60000 }); const key = await page.evaluate(() => Math.round(document.querySelector('#scPal button').getBoundingClientRect().width)); await page.context().close(); return { rv, key };
+    };
+    const tab = await at({ width: 820, height: 1180 }), side = await at({ width: 844, height: 390 });
+    check('a tablet shows a large board, and pieces to choose that a finger can hit', tab.rv.w >= 600 && !tab.rv.wide && tab.key >= 34, JSON.stringify(tab)); check('on a phone on its side the whole board fits under the tabs', side.rv.h > 250 && side.rv.h + side.rv.tabs + 30 <= 392 && !side.rv.wide, JSON.stringify(side));
+  },
 };
 (async () => {
   await H.load(); const br = await H.chromium.launch(), todo = Object.entries(tests).filter(([n]) => !only || n.includes(only));
   const next = async () => { for (let t; (t = todo.shift());) {
     const { s, st, url } = await H.serve(), w = H.world(); w.cc.kid = [];
-    try { await t[1]({ br, url, st, w, now: Date.now() }); } catch (e) { check(t[0] + ' came to a stop: ' + e.message.split('\n').slice(0, 9).join(' '), false); }
+    try { await t[1]({ br, url, st, w, now: Date.now() }); } catch (e) { check(t[0] + ' came to a stop: ' + e.message.split('\n')[0], false); }
     s.closeAllConnections(); s.close();
   } };
   await Promise.all([1, 2, 3, 4].map(next)); await br.close(); console.log(failed ? failed + ' FAILED' : 'All passed'); process.exit(failed ? 1 : 0);
