@@ -25,11 +25,12 @@ const SIZE = { phone: { width: 390, height: 844 }, side: { width: 844, height: 3
     } catch (x) { did += ' (' + x.message.split('\n')[0].slice(0, 40) + ')'; }
     log.push(did); await page.waitForTimeout(rnd() < 0.3 ? 0 : 90);
     if (page.url().split(/[?#]/)[0] !== url) { nav++; await page.goto(url); await H.idle(page); }
-    const q = await page.evaluate(() => { const out = [], de = document.documentElement; if (de.scrollWidth > innerWidth + 1) { const e = [...document.querySelectorAll('body *')].filter((z) => z.offsetParent && z.getBoundingClientRect().right > innerWidth + 1 && !z.closest('.chips')).map((z) => z.id || z.className || z.tagName)[0]; out.push('page too wide: ' + e); }
+    const q = await page.evaluate(() => { const out = [], de = document.documentElement; if (de.scrollWidth > innerWidth + 1) { const e = [...document.querySelectorAll('body *')].filter((z) => z.getBoundingClientRect().right > innerWidth + 1 && !z.closest('.chips')).map((z) => (z.id || z.className || z.tagName) + ' ' + Math.round(z.getBoundingClientRect().right)).slice(0, 4).join(', '); out.push('page too wide ' + de.scrollWidth + '/' + innerWidth + ' ' + (window.visualViewport ? visualViewport.scale : '') + ': ' + e); }
       const body = document.body.innerText; for (const k of [/undefined/, /\bNaN\b/, /\[object/, /Infinity/, /null\b/]) if (k.test(body)) out.push('text ' + k + ': ' + body.match(new RegExp('.{0,40}' + k.source + '.{0,30}'))[0]);
       const on = [...document.querySelectorAll('.tabs button.on')].length, t = [...document.querySelectorAll('.tab.on')].length; if (on !== 1 || t !== 1) out.push('tabs ' + on + '/' + t);
       if (document.querySelectorAll('.promo').length > 1) out.push('two choosers'); const pr = document.querySelector('.promo'); if (pr && pr.offsetParent && window.chessCoachDebug.review && !chessCoachDebug.review()) out.push('chooser without a board');
       for (const b of document.querySelectorAll('.board')) if (b.offsetParent && b.children.length !== 64) out.push('board with ' + b.children.length); for (const i of document.images) if (i.offsetParent && i.complete && !i.naturalWidth && /pieces/.test(i.src)) out.push('picture missing ' + i.src); return out; }).catch((x) => ['check: ' + x.message.slice(0, 80)]);
+    if (q.some((z) => /too wide/.test(z)) && !global.shot) { global.shot = 1; await page.screenshot({ path: 'shot-wide' + SEED + '.png' }).catch(() => {}); }
     q.forEach(seen); page.errs.splice(0).forEach((e) => seen(e.slice(0, 220)));
   }
   // nothing may hang at the end

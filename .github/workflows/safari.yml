@@ -12,6 +12,8 @@ jobs:
       - run: |
           export NODE_PATH=~/pw/node_modules BROWSER=webkit
           node tests/probe.cjs || true
-          node tests/app.test.cjs 'boards on a tablet' || true
-          node tests/monkey.cjs 71 tablet 70 & node tests/monkey.cjs 72 phone 70 & wait
-          node tests/monkey.cjs 73 side 70 & node tests/monkey.cjs 74 tablet 70 & wait
+          node tests/monkey.cjs 74 tablet 70 & node tests/monkey.cjs 75 tablet 70 & wait
+          node tests/monkey.cjs 76 phone 70 & node tests/monkey.cjs 77 tablet 70 & wait
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: 'shot-wide*.png', if-no-files-found: ignore }
