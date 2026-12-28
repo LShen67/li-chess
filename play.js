@@ -52,7 +52,7 @@ export function playable(el, now, onMove) {
   el.addEventListener('click', (e) => { const b = e.detail === 0 && fen && e.target.closest('[data-sq]'); if (b) tap(b.getAttribute('data-sq')); });   // from the keyboard
   return function drawn() {
     const f = now();
-    if (f !== fen) { fen = f; sel = null; targets = {}; drag = null; }
+    if (f !== fen) { drop(); fen = f; sel = null; targets = {}; }   // a piece on its way goes back: the board may not have been drawn anew
     for (const b of el.querySelectorAll('[data-sq]')) b.classList.toggle('mv', own(b.getAttribute('data-sq')));
     mark();
   };

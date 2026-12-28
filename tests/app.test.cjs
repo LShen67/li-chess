@@ -292,6 +292,32 @@ const tests = {
     for (let k = 0; k < 2; k++) { const s = await page.evaluate(() => chessCoachDebug.now()); if (s.done) break; await page.click('#board [data-sq=' + s.goal.best.slice(0, 2) + ']'); await page.click('#board [data-sq=' + s.goal.best.slice(2, 4) + ']'); await H.sleep(2500); }
     const n = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('chesscoach.solved') || '{}')).length); check('a solved puzzle is kept when the storage is full', had && n === 1, n);
   },
+  async 'a puzzle, and then a game'({ br, url, w }) {
+    for (let i = 1; i < 3; i++) w.cc.kid.push(H.cc('Kid', Date.now() - i * D));
+    const { page } = await H.phone(br, w, '', { ctx: LAPTOP }), fault = []; page.on('pageerror', (e) => fault.push(e.message)); await H.setLs(page, kid()); await page.goto(url); await look(page); await page.click('[data-tab=review]');
+    const text = (q) => page.evaluate((q) => document.querySelector(q).textContent, q), aria = () => page.getAttribute('#rvCtl [data-act=arrow]', 'aria-pressed'), saved = async () => { await page.evaluate(() => document.querySelector('#rvRecent [data-open]').click()); await page.waitForFunction(() => !chessCoachDebug.review().alone && /Checked on/.test(document.getElementById('rvStatus').textContent), null, { timeout: 8000 }).catch(() => {}); };
+    check('several games reviewed: moves can be tried on the last one at once', (await page.locator('#rvBoard .mv').count()) === 16 && await page.isVisible('#rvTry'));
+    await saved(); check('a game has its arrows', (await aria()) === 'true');
+    await page.locator('#rvBoard').scrollIntoViewIfNeeded(); const b = await page.locator('#rvBoard [data-sq=e2]').boundingBox(); await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.down(); await page.mouse.move(b.x + 40, b.y - 60, { steps: 4 });
+    const held = () => page.evaluate(() => [...document.querySelectorAll('#rvBoard img')].filter((i) => i.style.transform).length), was = await held(); w.cc.kid.push(H.cc('Kid', Date.now() - 6e4)); await page.evaluate(() => document.getElementById('newGo').click()); await H.sleep(400); await H.idle(page); await page.mouse.up(); check('a piece held while another game comes on the board goes back to its square', was === 1 && (await held()) === 0, was + ' ' + await held());
+    await page.setInputFiles('#rvSetup .rv-form input[data-scan]:not([capture])', { name: 'a.png', mimeType: 'image/png', buffer: await H.paper(page, '4k3/pp6/8/3n4/8/8/PP3R2/4K3', { tilt: 0.02 }) }); await page.waitForSelector('#scBoard', { timeout: 60000 }); await page.click('[data-sc=go]');
+    const judged = () => page.waitForFunction(() => { const t = chessCoachDebug.tried(); return t && t.cls[t.ply - 1] && !t.busy && !t.note; }, null, { timeout: 8000 }).catch(() => {});
+    for (const q of ['a2', 'a4']) await page.click('#rvBoard [data-sq=' + q + ']'); await judged(); const one = await text('#rvTry'); await page.click('[data-act2=reply]'); await judged(); const two = await text('#rvTry'); check('without arrows the other side\'s reply is told, but not one\'s own next move', /Likely reply/.test(one) && / is /.test(two) && !/Likely reply/.test(two), one + ' / ' + two);
+    await page.click('[data-try="1"]'); check('nor is it lost on the way back', /Likely reply/.test(await text('#rvTry')));
+    w.cc.kid.push(H.cc('Kid', Date.now() - 3e4)); w.delay['api.chess.com'] = 700; await page.click('[data-tab=report]'); await page.click('#newGo'); await page.click('[data-tab=review]'); await page.evaluate(() => { const i = document.querySelector('#scMore input'); i.addEventListener('click', (e) => e.preventDefault(), { once: true }); i.click(); });
+    await H.sleep(500); await H.idle(page); w.delay = {}; check('the camera closed without a picture, after games were reviewed meanwhile: the puzzle is there', await page.isVisible('#rvBoard') && await page.isVisible('#rvTurn')); check('with the moves that were being tried on it', await page.evaluate(() => { const t = chessCoachDebug.tried(); return !!t && t.played.length === 2 && t.ply === 1; }) && /a4 is /.test(await text('#rvTry')), await text('#rvTry')); await page.evaluate(() => document.querySelector('#scMore input').dispatchEvent(new Event('cancel', { bubbles: true })));
+    const off = await aria(); await saved(); await page.click('#rvCtl [data-act=next]'); check('a puzzle without arrows doesn\'t take them from the games', off === 'false' && (await aria()) === 'true' && (await page.locator('#rvArrows line').count()) > 0, off + ' ' + await aria());
+    await page.click('#rvCtl [data-act=arrow]'); await saved(); check('but turned off in a game they stay off in the next', (await aria()) === 'false');
+    check('without errors', !fault.length, fault.join(' | '));
+  },
+  async 'a game reviewed behind the screen of a puzzle'({ br, url, w }) {
+    w.cc.kid = [H.cc('Kid', Date.now() - D)]; const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page);
+    w.cc.kid.push(H.cc('Kid', Date.now() - 6e4)); w.delay['api.chess.com'] = 700; await page.click('#newGo'); await page.click('[data-tab=review]');
+    const scan = async () => { await page.setInputFiles('#rvSetup .rv-form input[data-scan]:not([capture])', { name: 'a.png', mimeType: 'image/png', buffer: await H.paper(page, '4k3/pp6/8/3n4/8/8/PP3R2/4K3', { tilt: 0.02 }) }); await page.waitForSelector('#scBoard', { timeout: 60000 }); };
+    await scan(); await H.idle(page); await H.sleep(500); await page.click('[data-sc=close]'); await H.sleep(300);
+    const g = await page.evaluate(() => ({ room: document.getElementById('rvGraph').clientWidth, svg: +document.querySelector('#rvGraph svg').getAttribute('width'), page: document.documentElement.scrollWidth })); check('closed again: the game\'s graph fits the screen', g.room > 0 && g.svg <= g.room && g.page <= 412, JSON.stringify(g));
+    await scan(); await page.click('[data-sc=go]'); await H.sleep(200); const say = await page.evaluate(() => { document.getElementById('rvDeepGo').click(); return document.querySelector('[data-act=arrow]').textContent; }); check('Show the best moves: the other button knows at once', say === 'Hide arrows', say);
+  },
 };
 (async () => {
   await H.load(); const br = await H.chromium.launch(), todo = Object.entries(tests).filter(([n]) => !only || n.includes(only));

@@ -188,6 +188,7 @@ export function initReview(api) {
   if (!root) return;
   let R = null;            // the game on screen
   let T = null;            // moves being tried out on it: a copy of the game up to there, with those moves on the end
+  let arrows = true;       // on in a game, unless they were turned off in one; a position on its own has its own say
   const view = () => T || R;
   const pace = initPace(api);
   let engine = null, run = 0, deep = null, BOOK = null, crew = [], batch = null;
@@ -447,10 +448,10 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvStop').hidden = true;
     stayAwake(false);
     leaveDeep();
-    if (R && !r.alone) r.arrow = R.arrow;   // as the button says
+    if (!r.alone) r.arrow = arrows;
     R = r;
     if (!byItself && api.shown) api.shown();
-    $('rvOut').hidden = !!byItself && scanning();
+    $('rvOut').hidden = !!byItself && !$('scBox').hidden;   // not for a camera that is only open: it may close without a picture, and nothing would bring this back
     $('rvSetup').classList.add('folded');
     draw();
   }
@@ -520,10 +521,10 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (!(await engineReady(true))) return 0;
     const todo = [];
     for (const g of list) { const r = await prepare(...argsOf(g)); if (!r.error && r.played.length > 1) todo.push(r); }
-    const paper = R && R.alone ? R : null;
+    const paper = R && R.alone ? R : null, line = paper && T;
     if (!todo.length || (paper && !scanning() && root.classList.contains('on'))) return 0;   // a position from paper is in use: the games wait for the next check
     const n = (await runAll(todo, SMART, 'tap Check new games to carry on')) || 0;
-    if (paper && todo.includes(R)) { const said = !R.failed; show(paper, true); if (said) status(ALONE, 0); bestNow(); }   // nobody asked to see those games: the position comes back
+    if (paper && todo.includes(R)) { const said = !R.failed; show(paper, true); if (line) { T = line; draw(); if (!T.cls[T.ply - 1]) judgeTry(T, T.ply - 1); } if (said) status(ALONE, 0); bestNow(); }   // nobody asked to see those games: the position comes back, with the moves that were being tried on it
     return n;
   }
   async function runAll(todo, depth, again) {
@@ -544,6 +545,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     }
     if (batch !== mine) return saved;
     batch = null;
+    draw();   // moves can be tried on the last one now
     if (last.failed) { $('rvStatus').textContent += ' ' + saved + ' of ' + todo.length + ' games are saved.'; return saved; }
     if (R !== last) return saved;   // another game was opened meanwhile: leave its own message
     const games = (k) => k + ' game' + (k === 1 ? '' : 's');
@@ -805,7 +807,8 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (!t) { el.innerHTML = '<p class="note" style="margin:0">' + (R.alone ? 'Move a piece, for either side, and the engine tells you what it thinks.' : 'Want to try something else? Move a piece, and the engine tells you what it thinks.') + '</p>'; return; }
     const i = t.ply - 1, c = i >= t.base ? t.cls[i] : null, name = i >= t.base ? moveNo(i) + ' ' + t.played[i].san : '', c2 = new Chess(t.fens[t.ply]), next = t.info[t.ply] && t.info[t.ply].lines[0];
     const over = c2.isCheckmate() ? ' Checkmate!' : c2.isGameOver() ? ' The game would be a draw.' : '';
-    const bare = (k, l) => sanLine(t.fens[k], l.pv, 1).replace(/^\d+(\.|…) /, ''), was = c && c.loss > 5 && !secret() && t.info[i].lines[0], more = c ? (was ? ' ' + esc(bare(i, was)) + ' was better.' : '') + (next && next.pv.length ? ' Likely reply: ' + esc(bare(t.ply, next)) + '.' : '') : '';
+    const bare = (k, l) => sanLine(t.fens[k], l.pv, 1).replace(/^\d+(\.|…) /, ''), was = c && c.loss > 5 && !secret() && t.info[i].lines[0], more = c ? (was ? ' ' + esc(bare(i, was)) + ' was better.' : '') + (next && next.pv.length && !(secret() && (t.ply - t.base) % 2 === 0) ? ' Likely reply: ' + esc(bare(t.ply, next)) + '.' : '') : '';
+    // (without arrows, what is told is the other side's reply, not the next move of whoever looks for it)
     const line = t.played.slice(t.base).map((m, k) => { const n = t.base + k; return '<button type="button" class="rv-mv' + (n + 1 === t.ply ? ' on' : '') + '" data-try="' + (n + 1) + '">' + (k && (n + (R.odd ? 1 : 0)) % 2 ? '' : moveNo(n) + ' ') + esc(m.san) + (t.cls[n] ? badge(t.cls[n].kind) : '') + '</button>'; }).join('');
     el.innerHTML = '<div class="rv-say" aria-live="polite">' + (name ? (c ? badge(c.kind, true) : '') + '<span><b>' + esc(name) + '</b>' + (c ? ' is ' + KINDS[c.kind].text + '.' + over + more : tryNote ? '' : ': the engine is thinking…') + (tryNote ? ' <span class="note">' + tryNote + '</span>' : '') + '</span>' : '<span>Back where you started trying.</span>') + '</div>' +
       '<div class="rv-line2">' + line + '</div><div class="row"><button type="button" class="btn ghost" data-act2="undo">Take back</button><button type="button" class="btn ghost" data-act2="reply"' + (next && next.pv.length ? '' : ' disabled') + '>Play best ' + (i >= t.base ? 'reply' : 'move') + '</button><button type="button" class="btn" data-act2="leave">Back to the ' + (R.alone ? 'position' : 'game') + '</button></div>';
@@ -947,7 +950,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const a = b.getAttribute('data-act');
     if (a === 'first') go(0); else if (a === 'prev') step(view().ply - 1); else if (a === 'next') step(view().ply + 1); else if (a === 'last') step(view().fens.length - 1);
     else if (a === 'flip') { R.flip = !R.flip; if (T) T.flip = R.flip; draw(); }
-    else if (a === 'arrow') { R.arrow = !R.arrow; if (T) T.arrow = R.arrow; if (R.alone) { if (!T) { stopDeep(); if (!R.arrow) $('rvDeep').innerHTML = ''; } if (!R.arrow) R.shown = null; } draw(); bestNow(); }
+    else if (a === 'arrow') { R.arrow = !R.arrow; if (T) T.arrow = R.arrow; if (R.alone) { if (!T) { stopDeep(); if (!R.arrow) $('rvDeep').innerHTML = ''; } if (!R.arrow) R.shown = null; } else arrows = R.arrow; draw(); bestNow(); }
     else if (a === 'key') { for (let k = R.ply; k < R.played.length; k++) if (R.cls[k] && KEY[R.cls[k].kind]) { go(k + 1); return; } for (let k = 0; k < R.ply - 1; k++) if (R.cls[k] && KEY[R.cls[k].kind]) { go(k + 1); return; } }
   };
   $('rvMoves').onclick = (e) => { const b = e.target.closest('[data-ply]'); if (b) go(+b.getAttribute('data-ply')); };
@@ -960,7 +963,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   $('rvGraph').addEventListener('mousemove', hover);
   $('rvGraph').addEventListener('mouseleave', () => { if ($('rvHov')) $('rvHov').setAttribute('hidden', ''); if ($('rvTip')) $('rvTip').hidden = true; });
   $('rvGraph').addEventListener('click', (e) => { const p = hover(e); if (p != null) go(p); });
-  $('rvDeepGo').onclick = () => { if (R && R.alone && !T && !deep) R.arrow = true; lookDeeper(); };   // asked for, so the arrows come back too
+  $('rvDeepGo').onclick = () => { if (R && R.alone && !T && !deep) { R.arrow = true; draw(); } lookDeeper(); };   // asked for, so the arrows come back too
   document.addEventListener('keydown', (e) => {
     if (!R || $('rvOut').hidden || !root.classList.contains('on') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     const to = { ArrowLeft: view().ply - 1, ArrowRight: view().ply + 1, Home: 0, End: view().fens.length - 1 }[e.key];
@@ -978,5 +981,5 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
   recent().then(() => setTimeout(writeTales, 1500));
   const kit = { prepare, argsOf, label, item, keep, idOf, finder, endEval, pace, turningPoints };   // for the laptop analysis (lab.js)
-  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R && !R.alone) drawGraph(); else pace.time().then(offers); bestNow(); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, openPosition, pause: stopDeep, resume: bestNow, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R && !R.alone) drawGraph(); else pace.time().then(offers); bestNow(); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, openPosition, pause: stopDeep, resume: () => { if (R && !R.alone) drawGraph(); bestNow(); }, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }
