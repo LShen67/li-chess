@@ -40,22 +40,40 @@ export function whoMoves(cells, black, mark) {
 export function initScan({ $, open, cover }) {   // cover(true): what else is on the page makes room; cover(false): it comes back
   const box = $('scBox');
   let nets = null, pic = null, colour = null, boards = [], quad = null, cells = [], unsure = [], black = false, turn = 'w', sel = -1, job = 0, photo = false, picking = 0;
-  const load = async () => {
-    if (nets) return nets;
-    const res = await fetch('see.bin');
-    if (!res.ok) throw new Error('not there');
-    return (nets = unpack(await res.arrayBuffer()));
-  };
+  // The reader is fetched when the app opens, not when a picture comes: just back from the camera a phone may have no network for
+  // a moment. If it isn't here by then, it is asked for again, a little longer apart each time.
+  let coming = null;
+  const rest = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  async function fetchNets() {
+    let why = null;
+    for (const wait of [0, 400, 800, 1500, 2500, 4000, 6000]) {
+      await rest(wait);
+      const stop = new AbortController(), late = setTimeout(() => stop.abort(), 20000);
+      try {
+        const res = await fetch('see.bin', { signal: stop.signal });
+        if (!res.ok) throw new Error('answer ' + res.status);
+        return (nets = unpack(await res.arrayBuffer()));
+      } catch (e) { why = e; } finally { clearTimeout(late); }
+    }
+    throw Object.assign(new Error((why && why.message) || 'no answer'), { reader: true });
+  }
+  const load = () => (nets ? Promise.resolve(nets) : coming || (coming = fetchNets().finally(() => { coming = null; })));
+  const ready = () => { load().catch(() => {}); };   // nobody is waiting for it yet: a failure is told when somebody is
   const breathe = () => new Promise((ok) => setTimeout(ok, 30));   // so that the screen shows what is going on
   const shut = () => { job++; if (!box.hidden) cover(false); box.hidden = true; box.innerHTML = ''; pic = colour = null; };
   const again = '<label class="btn ghost sc-pick">Another picture<input type="file" accept="image/*" data-scan></label><button type="button" class="btn ghost" data-sc="close">Close</button>';
   function busy(text) { box.hidden = false; box.innerHTML = '<h3>Puzzle from paper</h3><p class="sc-busy" aria-live="polite">' + text + '</p>'; }
-  function sorry(text) { box.hidden = false; box.innerHTML = '<h3>Puzzle from paper</h3><p style="margin:0 0 12px">' + text + '</p><div class="row">' + again + '</div>'; }
+  function sorry(text, e) {   // e: what went wrong, in the browser's own words, so that a picture of the screen tells it
+    box.hidden = false; box.innerHTML = '<h3>Puzzle from paper</h3><p style="margin:0 0 12px">' + text + '</p><div class="row">' + (pic ? '<button type="button" class="btn" data-sc="retry">Try again</button>' : '') + again + '</div>';
+    if (e) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Details: ' + e.message; box.append(p); }
+  }
+  const failed = (e) => { console.error(e); sorry(e.reader ? 'The reader (0.9 MB, needed once) couldn\'t be fetched. Check the connection, then tap Try again: your picture is still here.' : 'Something went wrong while reading the picture. Try again, or try another one.', e); };
 
   async function take(file) {
     if (!file) return;
     const mine = ++job;
     if (box.hidden) cover(true);
+    pic = colour = null;
     busy('Opening the picture…');
     box.scrollIntoView({ block: 'nearest' });
     const url = URL.createObjectURL(file), img = new Image();
@@ -70,9 +88,15 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
     const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
     for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
     colour = c; pic = { g, w, h }; boards = []; quad = null;
-    busy('Looking for the board…');
+    await search(mine);
+  }
+  async function search(mine) {
+    boards = []; quad = null;
+    busy(nets ? 'Looking for the board…' : 'Fetching the reader…');
     try {
       const net = await load();
+      if (mine !== job) return;
+      busy('Looking for the board…');
       await breathe();
       if (mine !== job) return;
       boards = find(net, pic);
@@ -89,7 +113,7 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
       }
       quad = boards.length ? boards[0].q : null;
       frame('No whole board could be read. Put the four corners on the corners of the board, or take the picture again: from straight above, sharp and with enough light.');
-    } catch (e) { console.error(e); if (mine === job) sorry(e.message === 'not there' || e instanceof TypeError ? 'The reader couldn\'t be loaded. Check the connection and try again.' : 'Something went wrong while reading the picture. Try another one.'); }
+    } catch (e) { if (mine === job) failed(e); }
   }
   async function look(mine) {   // reads what is inside the frame, once it has been put in its place by hand
     busy('Reading the pieces…');
@@ -205,7 +229,8 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
   box.addEventListener('click', (e) => {
     const at = (name) => { const b = e.target.closest('[' + name + ']'); return b && b.getAttribute(name); }, act = at('data-sc'), sq = at('data-i'), put = at('data-put'), t = at('data-turn'), side = at('data-side');
     if (act === 'close') shut();
-    else if (act === 'read') look(++job).catch((x) => { console.error(x); sorry('Something went wrong while reading the picture. Try another one.'); });
+    else if (act === 'read') look(++job).catch(failed);
+    else if (act === 'retry') search(++job);
     else if (act === 'frame') frame('Drag the corners to the corners of the board' + (boards.length > 1 ? ', or tap another diagram.' : '.'));
     else if (act === 'photo') { photo = !photo; paint(); }
     else if (act === 'go') { const fen = fenOf(cells, black, turn), from = black; box.hidden = true; open(fen, from); }
@@ -217,8 +242,8 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
   });
   // While the camera is open the app is in the background; it counts as scanning from the tap until a picture comes, or none does
   const picker = (e) => !!(e.target.matches && e.target.matches('input[data-scan]'));
-  document.addEventListener('click', (e) => { if (picker(e)) picking = Date.now(); });
+  document.addEventListener('click', (e) => { if (picker(e)) { picking = Date.now(); ready(); } });
   document.addEventListener('cancel', (e) => { if (picker(e)) picking = 0; }, true);
   document.addEventListener('change', (e) => { if (picker(e)) { picking = 0; const f = e.target.files[0]; e.target.value = ''; take(f); } });
-  return { take, back: () => { if (pic) { cover(true); result(); box.scrollIntoView({ block: 'nearest' }); return true; } return false; }, scanning: () => !box.hidden || Date.now() - picking < 3e5, hide: () => { job++; box.hidden = true; }, state: () => ({ cells, black, turn, quad, boards, unsure }) };
+  return { take, ready, back: () => { if (pic) { cover(true); result(); box.scrollIntoView({ block: 'nearest' }); return true; } return false; }, scanning: () => !box.hidden || Date.now() - picking < 3e5, hide: () => { job++; box.hidden = true; }, state: () => ({ cells, black, turn, quad, boards, unsure }) };
 }

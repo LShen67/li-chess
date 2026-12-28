@@ -171,6 +171,18 @@ const tests = {
     await page.click('[data-sc=close]'); check('Close brings back what was there', !(await page.isVisible('#scBox')) && await page.isVisible('#rvOut'));
     check('without errors', !fault.length, fault.join(' | '));
   },
+  async 'the reader and a bad connection'({ br, url, w, st }) {
+    w.cc.kid = [H.cc('Kid', Date.now() - D)]; const FEN = '4k3/pp6/8/3n4/8/8/PP3R2/4K3', input = '#rvSetup .rv-form input[data-scan]:not([capture])'; let away = true, asked = 0;
+    st.hook = (p, q) => { if (!/see\.bin$/.test(p)) return false; asked++; if (away) { q.socket.destroy(); return true; } return false; };
+    const open = async () => { const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await H.idle(page); return page; }, box = (page) => page.textContent('#scBox');
+    const A = await open(), photo = { name: 'a.png', mimeType: 'image/png', buffer: await H.paper(A, FEN, { tilt: 0.02 }) };
+    await A.click('[data-tab=review]'); await H.sleep(300); await A.setInputFiles(input, photo); setTimeout(() => { away = false; }, 2500);
+    await A.waitForSelector('#scBoard', { timeout: 60000 }).catch(() => {}); check('no network for a moment after the camera: it waits, and reads', await A.isVisible('#scBoard') && asked > 1, asked + ' tries; ' + (await box(A)).slice(0, 80));
+    away = true; const B = await open(); await B.click('[data-tab=review]'); await B.setInputFiles(input, photo); await B.waitForSelector('[data-sc=retry]', { timeout: 40000 }).catch(() => {});
+    const said = await box(B); check('no network at all: it says so, with the details', /couldn't be fetched/.test(said) && /Details: \S/.test(said), said);
+    away = false; await B.click('[data-sc=retry]'); await B.waitForSelector('#scBoard', { timeout: 60000 }).catch(() => {}); check('Try again reads the same picture', await B.isVisible('#scBoard'));
+    const C = await open(); await C.click('[data-tab=review]'); const until = Date.now() + 8000, n = asked; while (asked === n && Date.now() < until) await H.sleep(50); await H.sleep(700); away = true; const m = asked; await C.setInputFiles(input, photo); await C.waitForSelector('#scBoard', { timeout: 60000 }).catch(() => {}); check('opening Review has fetched the reader already', await C.isVisible('#scBoard') && asked === m, asked - m);
+  },
   async 'scanning while games come in'({ br, url, w }) {
     for (let i = 1; i < 6; i++) w.cc.kid.push(H.cc('Kid', Date.now() - i * D, { n: 60 }));
     const { page } = await H.phone(br, w), FEN = '4k3/pp6/8/3n4/8/8/PP3R2/4K3', input = '#rvSetup .rv-form input[data-scan]:not([capture])'; page.on('filechooser', () => {});

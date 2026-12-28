@@ -1265,6 +1265,7 @@ function openTab(name) {
   if (name === 'report') drawFocus();
   if (name === 'laptop' && lab) lab.draw();
   if (name === 'review' && review) review.shown();
+  if (name === 'review' && scan) scan.ready();
   if (name === 'hunt' && hunt) hunt.draw();
 }
 document.querySelector('.tabs').onclick = (e) => {
