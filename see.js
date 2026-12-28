@@ -27,8 +27,10 @@ function conv(x, f, step) {
     for (let k = 0; k < c; k++) {
       const z = (o * c + k) * 9, a = f.w[z], b = f.w[z + 1], d = f.w[z + 2], e = f.w[z + 3], g = f.w[z + 4], i = f.w[z + 5], j = f.w[z + 6], l = f.w[z + 7], m = f.w[z + 8];
       for (let y = 0; y < H; y++) {
-        let p = k * size + y * step * W, q = p + W, r = q + W, t = y * V;
-        for (let n = 0; n < V; n++, p += step, q += step, r += step, t++) to[t] += a * pad[p] + b * pad[p + 1] + d * pad[p + 2] + e * pad[q] + g * pad[q + 1] + i * pad[q + 2] + j * pad[r] + l * pad[r + 1] + m * pad[r + 2];
+        let p = k * size + y * step * W, q = p + W, r = q + W, t = y * V, p0 = pad[p], q0 = pad[q], r0 = pad[r], p1 = pad[p + 1], q1 = pad[q + 1], r1 = pad[r + 1];
+        const end = t + V;   // what one place has fetched, the next one uses again: most of the waiting is for this line
+        if (step === 1) for (; t < end; t++, p++, q++, r++) { const p2 = pad[p + 2], q2 = pad[q + 2], r2 = pad[r + 2]; to[t] += a * p0 + b * p1 + d * p2 + e * q0 + g * q1 + i * q2 + j * r0 + l * r1 + m * r2; p0 = p1; p1 = p2; q0 = q1; q1 = q2; r0 = r1; r1 = r2; }
+        else for (; t < end; t++, p += 2, q += 2, r += 2) { const p2 = pad[p + 2], q2 = pad[q + 2], r2 = pad[r + 2]; to[t] += a * p0 + b * pad[p + 1] + d * p2 + e * q0 + g * pad[q + 1] + i * q2 + j * r0 + l * pad[r + 1] + m * r2; p0 = p2; q0 = q2; r0 = r2; }
       }
     }
     for (let t = 0; t < to.length; t++) if (to[t] < 0) to[t] = 0;
@@ -50,15 +52,15 @@ function twice(x, y) {   // x at double the size, with y behind it
 
 /* ----- taking a look at part of a photo ----- */
 // A view of n x n points; where(x, y) says which place in the photo each shows. fine: the places looked at in each point, across
-// and down, so that small print doesn't turn to noise. Outside the photo there is only an even grey.
+// and down, so that small print doesn't turn to noise. Outside the photo there is only an even grey, after the paper of edged().
 function view(pic, n, where, fine) {
-  const out = new Float32Array(n * n), { g, w, h } = pic, off = new Uint8Array(n * n);
+  const out = new Float32Array(n * n), { g, w, h, edge = 0, paper } = pic, off = new Uint8Array(n * n);
   let sum = 0, count = 0;
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     let s = 0, k = 0;
     for (let v = 0; v < fine; v++) for (let u = 0; u < fine; u++) {
       const [px, py] = where(x + (u + 0.5) / fine, y + (v + 0.5) / fine), qx = px - 0.5, qy = py - 0.5;
-      if (qx < -0.5 || qy < -0.5 || qx > w - 0.5 || qy > h - 0.5) continue;
+      if (qx < -0.5 || qy < -0.5 || qx > w - 0.5 || qy > h - 0.5) { if (px > -edge && py > -edge && px < w + edge && py < h + edge) { s += paper; k++; } continue; }
       const x0 = Math.max(0, Math.min(w - 2, Math.floor(qx))), y0 = Math.max(0, Math.min(h - 2, Math.floor(qy))), fx = Math.max(0, Math.min(1, qx - x0)), fy = Math.max(0, Math.min(1, qy - y0)), i = y0 * w + x0;
       s += (g[i] * (1 - fx) + g[i + 1] * fx) * (1 - fy) + (g[i + w] * (1 - fx) + g[i + w + 1] * fx) * fy; k++;
     }
@@ -71,6 +73,8 @@ function view(pic, n, where, fine) {
   for (let i = 0; i < out.length; i++) out[i] /= dev;
   return out;
 }
+// The same photo with a strip of paper around it. A board that fills a screenshot from side to side looks cut off without one
+export const edged = (pic) => ({ ...pic, edge: Math.max(pic.w, pic.h) * 0.04, paper: pic.g.reduce((a, b) => Math.max(a, b), 0) });
 // The way from the unit square to a four-sided shape (its corners from the top left, clockwise), as a camera sees it
 export function lay(q) {
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, den = dx1 * dy2 - dx2 * dy1 || 1e-9;
@@ -101,7 +105,10 @@ function look(net, pic, x0, y0, size) {
 export function closer(net, pic, q) {
   const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]), size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.3, cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
   const m = middle(q), near = look(net, pic, cx - size / 2, cy - size / 2, size).filter((o) => { const n = middle(o.q); return o.p > 0.4 && Math.hypot(m[0] - n[0], m[1] - n[1]) < wide(q) * 0.3; })[0];
-  return near ? { q: fit(net, pic, near.q), p: near.p } : null;
+  if (!near) return null;
+  const to = fit(net, pic, near.q);
+  if (pic.edge && to.some(([x, y]) => Math.max(-x, -y, x - pic.w, y - pic.h) > wide(to) / 40)) return null;   // it ends outside the photo: that board is cut off
+  return { q: to, p: near.p };
 }
 // A rough frame, put exactly on the board: laid out flat, a network says how far off each corner is, and once more with the better one
 const ROOM = 1.5, F = 128;   // squares of paper to see around it, and points across
@@ -117,7 +124,7 @@ export function fit(net, pic, q) {
 }
 // Every whole board in the photo, the one that was meant (large, and in the middle) first
 export function find(net, pic) {
-  const size = Math.max(pic.w, pic.h), x0 = (pic.w - size) / 2, y0 = (pic.h - size) / 2;
+  const size = Math.max(pic.w, pic.h) + 2 * (pic.edge || 0), x0 = (pic.w - size) / 2, y0 = (pic.h - size) / 2;
   const worth = (o) => { const m = middle(o.q); return o.p * wide(o.q) / size * (1.2 - Math.hypot(m[0] - pic.w / 2, m[1] - pic.h / 2) / size); };
   let list = look(net, pic, x0, y0, size);
   if (!list.some((o) => o.p > 0.5)) {   // perhaps they are small, or the page is long: look at parts of it
@@ -160,16 +167,17 @@ export function settle(chances) {
   }
   return best.map((k, i) => ({ piece: KEYS[k].trim(), sure: chances[i][k] }));
 }
-const trust = (chances) => chances.reduce((s, c) => s + Math.log(Math.max(...c)), 0) / 64;
-// Reads the board inside q. A photo may lie on its side: if it reads badly, it is tried the other ways up
+const trust = (list) => list.reduce((s, x) => s + Math.log(x.sure + 1e-6), 0) / Math.max(1, list.length);
+// Reads the board inside q. A photo may lie on its side: if its pieces aren't clear, it is tried the other ways up. It is
+// the pieces that count: empty squares look sure from any side, and on a board with four pieces there are sixty of them
 export function read(net, pic, q) {
   let best = null;
   for (const turn of [0, 1, 3, 2]) {
-    const z = q.map((_, i) => q[(i + turn) % 4]), c = squares(net, pic, z), t = trust(c);
-    if (!best || t > best.t) best = { q: z, c, t };
-    if (turn === 0 && t > -0.12) break;
+    const z = q.map((_, i) => q[(i + turn) % 4]), list = settle(squares(net, pic, z)), t = trust(list);
+    if (!best || t > best.t) best = { q: z, list, t };
+    if (trust(list.filter((x) => x.piece)) > -0.1) break;
   }
-  return { q: best.q, trust: Math.exp(best.t), squares: settle(best.c) };
+  return { q: best.q, trust: Math.exp(best.t), squares: best.list };
 }
 // Is the diagram drawn from Black's side? White's pawns stand nearer to White's edge of the board than Black's do
 export function fromBlack(list) {
@@ -179,7 +187,8 @@ export function fromBlack(list) {
   if (rows('K').length && rows('k').length) score += (rows('k')[0] - rows('K')[0]) * 0.4;
   return score > 1.5;
 }
-// A circle beside the diagram says whose move it is, as in many workbooks: an open one White's ('w'), a filled one Black's ('b')
+// A circle beside the diagram says whose move it is, as in many workbooks: an open one White's ('w'), a filled one Black's ('b').
+// It stands next to the first or the last row; one further up or down the side is more likely a hole for a ring binder
 export function marker(pic, q) {
   const to = lay(q), { g, w, h } = pic, P = 14;   // points to a square
   const at = (x, y) => { const [px, py] = to(x / 8, y / 8), i = Math.floor(px), j = Math.floor(py); return i < 0 || j < 0 || i >= w || j >= h ? -1 : g[j * w + i]; };   // x, y in squares from the top left corner
@@ -202,7 +211,7 @@ export function marker(pic, q) {
     return open || full ? { gap: (out - dark) / out, side: open ? 'w' : 'b', cx, cy, r } : null;
   };
   const rough = [], better = (a, b) => (b && (!a || b.gap > a.gap) ? b : a);
-  for (const [x0, x1] of [[8.3, 10.6], [-2.6, -0.3]]) for (let cy = -0.5; cy <= 8.5; cy += 1 / P) for (let cx = x0; cx <= x1; cx += 1 / P) for (let r = 0.16; r <= 0.44; r += 0.04) { const o = ring(cx, cy, r, [0.8, 0.9, 1, 1.1, 1.2]); if (o) rough.push(o); }
+  for (const [x0, x1] of [[8.3, 10.6], [-2.6, -0.3]]) for (let cy = -0.5; cy <= 8.5; cy += 1 / P) if (cy < 1.4 || cy > 6.6) for (let cx = x0; cx <= x1; cx += 1 / P) for (let r = 0.16; r <= 0.44; r += 0.04) { const o = ring(cx, cy, r, [0.8, 0.9, 1, 1.1, 1.2]); if (o) rough.push(o); }
   rough.sort((a, b) => b.gap - a.gap);
   let best = null;
   for (const c of rough.slice(0, 24)) for (let dy = -0.06; dy < 0.07; dy += 0.02) for (let dx = -0.06; dx < 0.07; dx += 0.02) for (let dr = -0.04; dr < 0.05; dr += 0.01) best = better(best, ring(c.cx + dx, c.cy + dy, c.r + dr, [0.93, 1, 1.07]));   // a nought isn't round enough for this

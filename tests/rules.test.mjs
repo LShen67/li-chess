@@ -100,6 +100,9 @@ test('a position that can\'t be is not analysed, and says why', () => {
   assert.match(say('QQQk4/8/8/8/8/PPPPPPPP/8/4K3', 'b'), /White has more pieces/);
   assert.match(say('7k/6Q1/6K1/8/8/8/8/8', 'b'), /already checkmate/);
   assert.match(say('7k/5Q2/6K1/8/8/8/8/8', 'b'), /already a draw/);
+  assert.match(say('8/8/8/3kK3/8/8/4P3/8', 'w'), /Both kings are in check/);   // not 'it must be Black's move', and then 'it must be White's'
+  assert.match(say('8/8/8/3kK3/8/8/4P3/8', 'b'), /Both kings are in check/);
+  assert.match(say('4k3/8/8/8/8/8/8/4K1N1', 'w'), /already a draw/);
 });
 
 test('whose move it is: White\'s unless a mark says otherwise, and never the side that could take a king', () => {
@@ -118,4 +121,13 @@ test('reading: one king each, no pawn on an edge row, and a diagram from Black\'
   const list = (fen) => cellsOf(fen).map((piece) => ({ piece }));
   assert.equal(V.fromBlack(list('r3k2r/pp3ppp/8/3q4/8/5N2/PPP2PPP/R3K2R')), false);
   assert.equal(V.fromBlack(list('r3k2r/pp3ppp/8/3q4/8/5N2/PPP2PPP/R3K2R').reverse()), true);
+});
+
+test('the circle beside a diagram: open or filled, by the first or last row; a hole in the page is none', () => {
+  const Q = 30, at = (row, solid) => {   // a board of 240 points with its corner at 40, 40, and a circle to the right of that row
+    const w = 360, g = new Float32Array(w * w).fill(230), cx = 40 + 8.9 * Q, cy = 40 + (row + 0.5) * Q;
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) { const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy); if (d < 8 && (solid || d > 6)) g[y * w + x] = 30; }
+    return V.marker({ g, w, h: w }, [[40, 40], [280, 40], [280, 280], [40, 280]]);
+  };
+  assert.equal(at(7, false), 'w'); assert.equal(at(0, true), 'b'); assert.equal(at(3.5, true), null);
 });

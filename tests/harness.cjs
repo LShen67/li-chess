@@ -99,6 +99,10 @@ async function paper(page, fen, o) {
     if (fen) draw(fen, 170, 400); if (o.other) draw('8/8/8/3k4/8/3K4/3P4/8', 170, -420);
     if (o.mark) { x.beginPath(); x.arc(950, 1070, 20, 0, 7); x.lineWidth = 3; if (o.mark === 'b') x.fill(); else x.stroke(); }
     x.setTransform(1, 0, 0, 1, 0, 0); const g = x.createLinearGradient(0, 0, 1100, 1450); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.4)'); x.fillStyle = g; x.fillRect(0, 0, 1100, 1450);
+    const other = (w, h, f) => { const n = document.createElement('canvas'), y = n.getContext('2d'); n.width = w; n.height = h; f(y); y.drawImage(c, 0, 0); return n.toDataURL('image/png'); };
+    if (o.edge) return other(8 * Q, 8 * Q, (y) => y.translate(-170, -400));   // nothing but the board, as in a screenshot
+    if (o.cut) return other(700, 1450, (y) => y.translate(-400, 0));   // the left of the board is missing
+    if (o.side) return other(1450, 1100, (y) => { y.translate(0, 1100); y.rotate(-Math.PI / 2); });   // the phone was held the other way
     return c.toDataURL('image/png');
   }, [fen, o]);
   return Buffer.from(url.split(',')[1], 'base64');

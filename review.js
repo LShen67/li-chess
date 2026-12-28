@@ -201,11 +201,13 @@ export function initReview(api) {
     if (engine) { engine.w.terminate(); engine = null; }
     let e = null;
     if (kind === 'full') {
-      status('Starting the full engine…', 0);
+      const was = $('rvStatus').textContent, bar = $('rvBar').style.width, wait = 'Starting the full engine…';
+      status(wait, 0);
       try { e = await startFull(Engine); } catch (err) {
         store.set('engine', 'lite');
         engineBox((await haveFull()) ? 'This device couldn\'t run the full engine, so the standard one is being used.' : 'The full engine is no longer stored on this device, so the standard one is being used.');
       }
+      if ($('rvStatus').textContent.endsWith(wait)) { $('rvStatus').textContent = was; $('rvBar').style.width = bar; }   // nobody else would say that it has started
     }
     if (!e) { e = new Engine(); e.kind = 'lite'; } else e.kind = 'full';
     engine = e;
@@ -444,7 +446,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     run++;
     $('rvStop').hidden = true;
     stayAwake(false);
-    stopDeep();
+    leaveDeep();
     if (R && !r.alone) r.arrow = R.arrow;   // as the button says
     R = r;
     if (!byItself && api.shown) api.shown();
@@ -452,6 +454,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvSetup').classList.add('folded');
     draw();
   }
+  const ALONE = 'A position on its own. Nothing here is saved.';
   // A position without a game, such as one read from paper (scan.js): moves can be tried on it; nothing of it is saved
   // It opens without arrows, for whoever wants to find the move alone. With them, the best moves are shown straight away, and get
   // better while the engine looks deeper
@@ -459,8 +462,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     $('rvTurnWhy').hidden = true;
     show({ meta: { white: 'White', black: 'Black' }, fens: [fen], played: [], clocks: [], bookTo: -1, opening: '', ev: [null], info: [null], cls: [], ply: 0, flip: !!flip, arrow, depth: 0, done: true, alone: true, odd: fen.split(' ')[1] === 'b' });
     $('rvStop').hidden = true;
-    status('A position on its own. Nothing here is saved.', 0);
-    $('rvDeep').innerHTML = '';
+    status(ALONE, 0);
     bestNow();
   }
   $('rvTurn').onclick = (e) => {   // who moves first in it
@@ -518,13 +520,18 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (!(await engineReady(true))) return 0;
     const todo = [];
     for (const g of list) { const r = await prepare(...argsOf(g)); if (!r.error && r.played.length > 1) todo.push(r); }
-    return todo.length ? (await runAll(todo, SMART, 'tap Check new games to carry on')) || 0 : 0;
+    const paper = R && R.alone ? R : null;
+    if (!todo.length || (paper && !scanning() && root.classList.contains('on'))) return 0;   // a position from paper is in use: the games wait for the next check
+    const n = (await runAll(todo, SMART, 'tap Check new games to carry on')) || 0;
+    if (paper && todo.includes(R)) { const said = !R.failed; show(paper, true); if (said) status(ALONE, 0); bestNow(); }   // nobody asked to see those games: the position comes back
+    return n;
   }
   async function runAll(todo, depth, again) {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }   // ask the browser not to clear them
     const mine = {}, size = todo.reduce((t, r) => t + r.fens.length, 0), t0 = Date.now();
     let did = 0, saved = 0, last = null;
     for (const r of todo) {
+      if (last && batch !== mine) break;   // something else was opened while that one was being saved
       const left = did ? (Date.now() - t0) / did * (size - did) / 60000 : 0;
       last = r;
       show(r, true);
@@ -603,14 +610,17 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
 
   /* ----- drawing ----- */
-  let drawTimer = null;
+  let drawTimer = null, onBoard = '';
   function draw(soon) {
     if (soon) { if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = null; draw(); }, 250); return; }
     if (!R) return;
-    const r = view(), i = r.ply - 1, mv = i >= 0 ? r.played[i] : null, c = i >= 0 ? r.cls[i] : null, ev = r.ev[r.ply];
-    // board, badge and arrows
-    $('rvBoard').innerHTML = boardHtml(r.fens[r.ply], r.flip, null, null, mv ? [mv.from, mv.to] : null, null);
-    if (mv && c) { const sq = $('rvBoard').querySelector('[data-sq="' + mv.to + '"]'); if (sq) sq.insertAdjacentHTML('beforeend', '<span class="rv-badge rv-k k-' + c.kind + '">' + KINDS[c.kind].sym + '</span>'); }
+    const r = view(), i = r.ply - 1, mv = i >= 0 ? r.played[i] : null, c = i >= 0 ? r.cls[i] : null, ev = r.alone && r.shown == null ? null : r.ev[r.ply];   // no hint from the bar while the best moves are hidden
+    // board, badge and arrows. The board is left alone when only the arrows change: a piece may be on its way, or a square chosen with the keyboard
+    const now = [r.fens[r.ply], r.flip, mv && mv.from + mv.to, c && c.kind].join(), same = now === onBoard, on = $('rvBoard').contains(document.activeElement) && document.activeElement.getAttribute('data-sq');
+    onBoard = now;
+    if (!same) $('rvBoard').innerHTML = boardHtml(r.fens[r.ply], r.flip, null, null, mv ? [mv.from, mv.to] : null, null);
+    if (!same && mv && c) { const sq = $('rvBoard').querySelector('[data-sq="' + mv.to + '"]'); if (sq) sq.insertAdjacentHTML('beforeend', '<span class="rv-badge rv-k k-' + c.kind + '">' + KINDS[c.kind].sym + '</span>'); }
+    if (!same && on) $('rvBoard').querySelector('[data-sq="' + on + '"]').focus({ preventScroll: true });   // from the keyboard: stay on that square
     const xy = (sq) => { const f = 'abcdefgh'.indexOf(sq[0]), rk = +sq[1] - 1; return [(r.flip ? 7 - f : f) * 10 + 5, (r.flip ? rk : 7 - rk) * 10 + 5]; };
     let lines = '', heads = '';
     const drawn = new Set();
@@ -656,7 +666,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const r = view(), i = r.ply - 1, el = $('rvCoach');
     if (i < 0 && r.alone) { el.innerHTML = '<h3>' + (r.odd ? 'Black' : 'White') + ' to move</h3><p class="sub" style="margin:0">' + (r.arrow ? 'The arrows are the best moves: the thicker, the better. They can still change while the engine looks deeper.' : 'Find the best move: play it on the board. If you are stuck, tap Show arrows.') + '</p>'; return; }
     if (i < 0) {
-      el.innerHTML = '<h3>' + esc(r.opening || 'Start of the game') + '</h3><p class="sub" style="margin:0">' + (r.done ? 'Step through with the arrows, or tap a move, a point on the graph or a number in the table.' : 'Stockfish is checking each move. You can step through while it works.') + '</p>';
+      el.innerHTML = '<h3>' + esc(r.opening || 'Start of the game') + '</h3><p class="sub" style="margin:0">' + (R.done ? 'Step through with the arrows, or tap a move, a point on the graph or a number in the table.' : 'Stockfish is checking each move. You can step through while it works.') + '</p>';
       return;
     }
     const mv = r.played[i], c = r.cls[i], name = moveNo(i) + ' ' + mv.san;
@@ -751,8 +761,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   function tryMove(m) {
     const p = view().ply, now = R.played[p];
     if ((!T || p === T.base) && now && now.from === m.from && now.to === m.to && (now.promotion || '') === (m.promotion || '')) { go(p + 1); return; }   // the move from the game: that one has been checked
-    stopDeep();
-    $('rvDeep').innerHTML = '';
+    leaveDeep();
     const from = view(), cut = (a, n) => a.slice(0, n), c = new Chess(from.fens[p]), mv = c.move(m.san), base = T ? T.base : p;
     leaveTry();
     T = { meta: R.meta, flip: R.flip, arrow: R.arrow, opening: R.opening, base, more: {}, bookTo: Math.min(from.bookTo, p), clocks: cut(R.clocks, base), ply: p + 1,
@@ -814,39 +823,45 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       leaveTry(); T = t; t.ply = n;
       for (const k of ['played', 'cls']) t[k].length = n;
       for (const k of ['fens', 'ev', 'info']) t[k].length = n + 1;
-      stopDeep(); draw();
+      leaveDeep(); draw();
       if (!t.cls[n - 1]) judgeTry(t, n - 1);
     }
   };
   function step(p) {   // through the moves being tried, and out of them at the start
-    if (!T || p < T.base) { go(p); return; }
-    stopDeep();
+    if (!T || p < T.base || (R.alone && p === T.base)) { go(p); return; }   // a position on its own is its own start: back to it, as Take back does
+    leaveDeep();
     T.ply = Math.min(T.fens.length - 1, p);
     draw();
   }
   function go(p) {
     if (!R || (R.alone && !T)) return;   // a position on its own has nowhere to go
     leaveTry();
-    stopDeep();
+    leaveDeep();
     R.ply = Math.max(0, Math.min(R.fens.length - 1, p));
     draw();
-    if (R.alone) { $('rvDeep').innerHTML = ''; bestNow(); }   // back at the position: on with it
+    bestNow();   // back at a position on its own: on with it
   }
 
   /* ----- a deeper look at the position on the board ----- */
   const deepName = () => (R && R.alone && !T && R.shown == null ? 'Show the best moves' : 'Look deeper at this position');
   function stopDeep() {
-    if (deep) { deep = null; if (engine) engine.stop(); }
+    if (deep) { deep = null; if (engine) engine.stop(); if (peeking && scout) scout.stop(); }
     if ($('rvDeepGo')) { $('rvDeepGo').textContent = deepName(); }
   }
+  function leaveDeep() { stopDeep(); $('rvDeep').innerHTML = ''; }   // another position comes on the board: what was said is not about that one
   // For a position on its own (openPosition): the small engine has its first arrows in a moment, while a big one may take seconds
   // just to start; then this device's own engine looks deeper, for a minute at most unless it is asked to go on
-  function bestNow() { if (R && R.alone && !T && R.arrow && !deep && !endEval(R.fens[0])) lookDeeper(true); }
-  async function firstLook(r, show) {
+  function bestNow() { if (R && R.alone && !T && R.arrow && !deep && !$('rvOut').hidden && root.classList.contains('on') && !endEval(R.fens[0])) lookDeeper(true); }
+  let peeking = false;
+  async function firstLook(r, show, over) {
     try {
       if (!scout) scout = new Engine();
+      await Promise.race([scout.chain, scout.died]);
+      if (over()) return;   // it was for a position that has gone already
+      peeking = true;
       await Promise.race([scout.analyse(r.fens[0], { depth: 12, multipv: 3, most: 3, onInfo: (lines, d) => { if (d >= 5) show(lines, d); } }), scout.died]);
     } catch (e) { if (scout) scout.w.terminate(); scout = null; }   // the other engine will do
+    peeking = false;
   }
   async function lookDeeper(byItself) {
     if (deep) { stopDeep(); return; }
@@ -864,7 +879,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
       list(lines, d);
     };
     if (alone && r.info[0]) { r.shown = 0; list(r.info[0].lines, r.info[0].depth); draw(); }   // looked at before: go on from there
-    if (alone && wanted() === 'full' && !(engine && engine.kind === 'full')) firstLook(r, showLines);
+    if (alone && wanted() === 'full' && !(engine && engine.kind === 'full')) firstLook(r, showLines, () => deep !== mine);
     if (T) { try { await tryQuick; } catch (e) { /* said already */ } if (deep !== mine) return; if (tryBusy) { tryRun++; engine.stop(); tryBusy = false; tryNote = ''; drawTry(); } }   // this takes the place of the closer look
     const eng = await getEngine(), lost = () => { if (engine === eng) { eng.w.terminate(); engine = null; } if (deep === mine) { stopDeep(); $('rvDeep').innerHTML = '<p class="note">The engine stopped. Try again.</p>'; } };
     try { await Promise.race([eng.chain, eng.died]); } catch (e) { lost(); return; }   // a stop is only heard once a search has begun, so wait until it can begin at once
@@ -932,7 +947,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     const a = b.getAttribute('data-act');
     if (a === 'first') go(0); else if (a === 'prev') step(view().ply - 1); else if (a === 'next') step(view().ply + 1); else if (a === 'last') step(view().fens.length - 1);
     else if (a === 'flip') { R.flip = !R.flip; if (T) T.flip = R.flip; draw(); }
-    else if (a === 'arrow') { R.arrow = !R.arrow; if (T) T.arrow = R.arrow; if (R.alone && !T) { stopDeep(); if (!R.arrow) { R.shown = null; R.ev[0] = null; $('rvDeep').innerHTML = ''; } } draw(); if (R.alone && !T) bestNow(); }
+    else if (a === 'arrow') { R.arrow = !R.arrow; if (T) T.arrow = R.arrow; if (R.alone) { if (!T) { stopDeep(); if (!R.arrow) $('rvDeep').innerHTML = ''; } if (!R.arrow) R.shown = null; } draw(); bestNow(); }
     else if (a === 'key') { for (let k = R.ply; k < R.played.length; k++) if (R.cls[k] && KEY[R.cls[k].kind]) { go(k + 1); return; } for (let k = 0; k < R.ply - 1; k++) if (R.cls[k] && KEY[R.cls[k].kind]) { go(k + 1); return; } }
   };
   $('rvMoves').onclick = (e) => { const b = e.target.closest('[data-ply]'); if (b) go(+b.getAttribute('data-ply')); };
@@ -947,7 +962,7 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   $('rvGraph').addEventListener('click', (e) => { const p = hover(e); if (p != null) go(p); });
   $('rvDeepGo').onclick = () => { if (R && R.alone && !T && !deep) R.arrow = true; lookDeeper(); };   // asked for, so the arrows come back too
   document.addEventListener('keydown', (e) => {
-    if (!R || !root.classList.contains('on') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (!R || $('rvOut').hidden || !root.classList.contains('on') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     const to = { ArrowLeft: view().ply - 1, ArrowRight: view().ply + 1, Home: 0, End: view().fens.length - 1 }[e.key];
     if (to != null) { e.preventDefault(); step(to); }
   });
@@ -963,5 +978,5 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
   recent().then(() => setTimeout(writeTales, 1500));
   const kit = { prepare, argsOf, label, item, keep, idOf, finder, endEval, pace, turningPoints };   // for the laptop analysis (lab.js)
-  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R && !R.alone) drawGraph(); else pace.time().then(offers); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, openPosition, pause: stopDeep, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
+  return { kit, fillPick, shown: () => { fillPick(); offers(); if (R && !R.alone) drawGraph(); else pace.time().then(offers); bestNow(); }, state: () => R, tried: () => T && { ...T, busy: tryBusy, note: tryNote }, openGame, openPosition, pause: stopDeep, resume: bestNow, finder, reviewGames, stop: stopReview, quickOnes, upgrade, upgradeTime: (n) => { const t = pace.game(wanted(), SMART); return t ? howLong(t * n) : ''; }, refresh: () => recent().then(writeTales), busy: () => !!batch || !$('rvStop').hidden, parsePgn };
 }

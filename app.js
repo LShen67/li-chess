@@ -1091,7 +1091,7 @@ function solved(text) {
 let review = null, scan = null;
 try { review = initReview({ $, esc, Engine, stayAwake, boardHtml, endEval, idb, store, laptop: isLaptop(), games: () => GAMES, short, other: (t) => scan.other(t), scanning: () => !!scan && scan.scanning(), shown: () => { if (scan) scan.hide(); }, saved: reviewsChanged, said: (text, share) => { if (checking) drawBar(text, share); } }); } catch (e) { console.error(e); freshPage(); }   // loading games must work even if this can't
 let hunt = null, lab = null;
-try { scan = initScan({ $, open: (fen, black) => { review.openPosition(fen, black); $('rvOut').scrollIntoView(); }, cover: (on) => { if (on) review.pause(); $('rvOut').hidden = on || !review.state(); $('rvSetup').classList.toggle('folded', on || !!review.state()); } }); $('scBack').onclick = () => scan.back(); } catch (e) { console.error(e); freshPage(); }   // a puzzle from paper
+try { scan = initScan({ $, open: (fen, black) => { review.openPosition(fen, black); $('rvOut').scrollIntoView(); }, cover: (on) => { if (on) review.pause(); $('rvOut').hidden = on || !review.state(); $('rvSetup').classList.toggle('folded', on || !!review.state()); if (!on) review.resume(); } }); $('scBack').onclick = () => scan.back(); } catch (e) { console.error(e); freshPage(); }   // a puzzle from paper
 try {
   hunt = initHunt({ gold: {   // this week's three golden monsters: the puzzles of the weekly target
     now: () => { const f = store.get('focus', null); return f && f.v === 2 && f.week === weekOf(Date.now()) && TARGETS[f.theme] ? { week: f.week, theme: f.theme, ids: f.ids, got: (store.get('gold', {})[f.week] || { got: {} }).got } : null; },
@@ -1238,9 +1238,10 @@ async function checkNew(auto) {
     drawBar(problems.length && auto && !fresh && !n ? (mine.stop ? 'Stopped.' : $('liSign').hidden ? 'Not every site could be reached just now.' : 'Lichess wasn\'t checked: this device needs a sign-in (settings).') + (left ? ' ' + left + ' still to review.' : '') : [...problems, words].filter(Boolean).join('. ') + '.', 1);
   } catch (e) { console.error(e); checking = null; drawBar('That didn\'t work. Try again in a minute.', 0); }
 }
+const onPaper = () => (scan && scan.scanning()) || (review && review.state() && review.state().alone && $('tab-review').classList.contains('on'));   // in the middle of a puzzle from paper
 function autoCheck() {   // on opening the app, or coming back to it, at most every half an hour (five minutes until today's game is in)
   const u = store.get('user', null);
-  if ((scan && scan.scanning()) || (review && review.state() && review.state().alone && $('tab-review').classList.contains('on'))) return;   // not in the middle of a puzzle from paper
+  if (onPaper()) return;
   if (!GAMES.length || !u || checking || busy() || document.hidden || navigator.onLine === false || Date.now() - (store.get('checked', 0) || 0) < (playedToday() ? 18e5 : sleeping() ? 6e4 : 3e5)) return;   // sooner while today's game is still to come
   if (!u.cc && !signedIn()) return;   // Lichess needs a sign-in on this device; another one may bring the games by sync
   checkNew(true);
@@ -1264,7 +1265,7 @@ function openTab(name) {
   if (name === 'practise' && puzzlesOld) { puzzlesOld = false; renderPuzzles(); }
   if (name === 'report') drawFocus();
   if (name === 'laptop' && lab) lab.draw();
-  if (name === 'review' && review) review.shown();
+  if (name === 'review' && review) review.shown(); else if (review && review.state() && review.state().alone) review.pause();   // nobody is looking at that board now
   if (name === 'review' && scan) scan.ready();
   if (name === 'hunt' && hunt) hunt.draw();
 }
@@ -1429,7 +1430,7 @@ sync = initSync({
   show: () => { drawPeople(); drawSync(); },
   moved: () => moved,
   update(to) {   // this page is older than another device's: fetch the new one, unless something is going on
-    if (busy() || (hunt && hunt.playing())) return;
+    if (busy() || (hunt && hunt.playing()) || onPaper()) return;
     let tried = {};
     try { tried = JSON.parse(sessionStorage.getItem('chesscoach.update')) || {}; } catch (e) { /* none */ }
     if (tried.to === to && tried.n >= 2) return;   // it didn't help: the message says what to do

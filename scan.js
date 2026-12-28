@@ -1,7 +1,7 @@
 // A puzzle from paper: a photo of a printed diagram becomes a position that Review can analyse. see.js does the looking;
 // this is the screen around it. The photo never leaves the device, and isn't kept.
 import { Chess } from './vendor/chess.js';
-import { unpack, find, closer, fit, read, fromBlack, marker, lay } from './see.js';
+import { unpack, find, edged, closer, fit, read, fromBlack, marker, lay } from './see.js';
 
 const START = { K: 60, R: [56, 63], k: 4, r: [0, 7] };   // where kings and rooks begin, as seen from White's side
 const NAMES = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
@@ -28,8 +28,10 @@ export function wrong(cells, black, turn) {
     if (p > 8 || p + Math.max(0, q - 1) + Math.max(0, r - 2) + Math.max(0, b - 2) + Math.max(0, k - 2) > 8) return who + ' has more pieces than there can be in a game.';
   }
   const g = new Chess(fenOf(cells, black, turn), { skipValidation: true }), other = turn === 'w' ? 'b' : 'w', at = nameOf(c.indexOf(other === 'w' ? 'K' : 'k'), false);
+  if (g.isAttacked(at, turn) && g.isAttacked(nameOf(c.indexOf(turn === 'w' ? 'K' : 'k'), false), other)) return 'Both kings are in check, which can\'t happen: a piece must be on the wrong square.';   // whoever moves first
   if (g.isAttacked(at, turn)) return (other === 'w' ? 'White' : 'Black') + '\'s king is in check, so it must be ' + (other === 'w' ? 'White' : 'Black') + '\'s move.';
   if (!g.moves().length) return g.isCheck() ? 'This is already checkmate.' : 'This is already a draw: ' + (turn === 'w' ? 'White' : 'Black') + ' has no moves.';
+  if (g.isInsufficientMaterial()) return 'This is already a draw: there aren\'t enough pieces for checkmate.';
   return '';
 }
 // Whose move is it? White's, unless a mark beside the diagram says otherwise. Never the side that could take the king
@@ -42,6 +44,8 @@ export function whoMoves(cells, black, mark) {
 export function initScan({ $, open, cover }) {   // cover(true): what else is on the page makes room; cover(false): it comes back
   const box = $('scBox');
   let nets = null, pic = null, colour = null, boards = [], quad = null, cells = [], unsure = [], black = false, turn = 'w', sel = -1, job = 0, photo = false, picking = 0, mark = null, chosen = false;
+  let opened = null;   // what was opened in Review, as it was then: another picture, or changes nobody asked to analyse, leave it alone
+  const copy = (s) => ({ ...s, cells: s.cells.slice(), unsure: s.unsure.slice(), quad: s.quad.slice() });
   // The reader is fetched when the app opens, not when a picture comes: just back from the camera a phone may have no network for
   // a moment. If it isn't here by then, it is asked for again, a little longer apart each time.
   let coming = null;
@@ -50,11 +54,14 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
     let why = null;
     for (const wait of [0, 400, 800, 1500, 2500, 4000, 6000]) {
       await rest(wait);
-      const stop = new AbortController(), late = setTimeout(() => stop.abort(), 20000);
+      const stop = new AbortController(), parts = [], wake = () => { clearTimeout(late); late = setTimeout(() => stop.abort(), 20000); };
+      let late = null;
       try {
+        wake();
         const res = await fetch('see.bin', { signal: stop.signal });
         if (!res.ok) throw new Error('answer ' + res.status);
-        return (nets = unpack(await res.arrayBuffer()));
+        for (const r = res.body.getReader();;) { const { done, value } = await r.read(); if (done) break; wake(); parts.push(value); }   // slow is fine, as long as something comes
+        return (nets = unpack(await new Response(new Blob(parts)).arrayBuffer()));
       } catch (e) { why = e; } finally { clearTimeout(late); }
     }
     throw Object.assign(new Error((why && why.message) || 'no answer'), { reader: true });
@@ -101,17 +108,20 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
       busy('Looking for the board…');
       await breathe();
       if (mine !== job) return;
-      boards = find(net, pic);
-      await breathe();
-      if (mine !== job) return;
-      for (const b of boards.slice(0, 3)) {   // the likeliest first; one that can't be read was perhaps no board
-        busy('Reading the pieces…');
+      for (const p of [pic, edged(pic)]) {   // the second time for a screenshot that the board fills from side to side
+        const list = find(net, p);
+        if (!boards.length) boards = list;
         await breathe();
         if (mine !== job) return;
-        const near = closer(net, pic, b.q), got = near && read(net, pic, near.q);
-        if (!got || got.trust < 0.6 || got.squares.filter((s) => s.piece).length < 2) continue;
-        accept(got);
-        return;
+        for (const b of list.slice(0, 3)) {   // the likeliest first; one that can't be read was perhaps no board
+          busy('Reading the pieces…');
+          await breathe();
+          if (mine !== job) return;
+          const near = closer(net, p, b.q), got = near && read(net, pic, near.q);
+          if (!got || got.trust < 0.6 || got.squares.filter((s) => s.piece).length < 2) continue;
+          accept(got);
+          return;
+        }
       }
       quad = boards.length ? boards[0].q : null;
       frame('No whole board could be read. Put the four corners on the corners of the board, or take the picture again: from straight above, sharp and with enough light.');
@@ -235,11 +245,11 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
     if (act === 'close') shut();
     else if (act === 'read') look(++job).catch(failed);
     else if (act === 'retry') search(++job);
-    else if (act === 'frame') frame('Drag the corners to the corners of the board' + (boards.length > 1 ? ', or tap another diagram.' : '.'));
+    else if (act === 'frame') { frame('Drag the corners to the corners of the board' + (boards.length > 1 ? ', or tap another diagram.' : '.')); box.scrollIntoView(); }   // the button was far below: from there only the lower corners are in view
     else if (act === 'photo') { photo = !photo; paint(); }
-    else if (act === 'go') { const fen = fenOf(cells, black, turn), from = black; box.hidden = true; open(fen, from); }
+    else if (act === 'go') { opened = copy({ cells, unsure, quad, black, turn, mark, chosen, boards, pic, colour }); box.hidden = true; open(fenOf(cells, black, turn), black); }
     else if (sq != null) { sel = sel === +sq ? -1 : +sq; paint(); const b = box.querySelector('[data-i="' + sq + '"]'); if (b) b.focus({ preventScroll: true }); }
-    else if (put != null && sel >= 0) { const was = sel; cells[sel] = put; unsure[sel] = false; sel = -1; paint(); const b = box.querySelector('[data-i="' + was + '"]'); if (b) b.focus({ preventScroll: true }); }
+    else if (put != null && sel >= 0) { const was = sel; cells[sel] = put; unsure[sel] = false; sel = -1; if (!chosen) turn = whoMoves(cells, black, mark); paint(); const b = box.querySelector('[data-i="' + was + '"]'); if (b) b.focus({ preventScroll: true }); }
     else if (t) { turn = t; chosen = true; paint(); }
     else if (side) { const was = black; black = side === 'b'; if (was !== black) turn = whoMoves(cells, black, chosen ? turn : mark); paint(); }
     else if (e.target.closest('.sc-photo') && !e.target.closest('[data-dot]')) jump(spot(e));
@@ -251,10 +261,16 @@ export function initScan({ $, open, cover }) {   // cover(true): what else is on
   document.addEventListener('change', (e) => { if (picker(e)) { picking = 0; const f = e.target.files[0]; e.target.value = ''; take(f); } });
   // The other side to move, asked for beside the board in Review: { fen }, or { why } it can't be
   function other(t) {
-    const why = wrong(cells, black, t);
+    const why = wrong(opened.cells, opened.black, t);
     if (why) return { why };
-    turn = t; chosen = true;
-    return { fen: fenOf(cells, black, t) };
+    opened.turn = t; opened.chosen = true;
+    return { fen: fenOf(opened.cells, opened.black, t) };
   }
-  return { take, ready, other, back: () => { if (pic) { cover(true); result(); box.scrollIntoView({ block: 'nearest' }); return true; } return false; }, scanning: () => !box.hidden || Date.now() - picking < 3e5, hide: () => { job++; box.hidden = true; }, state: () => ({ cells, black, turn, quad, boards, unsure }) };
+  function back() {   // to the checking screen, with the position that is open in Review
+    if (!opened) return;
+    ({ cells, unsure, quad, black, turn, mark, chosen, boards, pic, colour } = copy(opened));
+    sel = -1;
+    cover(true); result(); box.scrollIntoView({ block: 'nearest' });
+  }
+  return { take, ready, other, back, scanning: () => !box.hidden || Date.now() - picking < 3e5, hide: () => { job++; box.hidden = true; }, state: () => ({ cells, black, turn, quad, boards, unsure }) };
 }

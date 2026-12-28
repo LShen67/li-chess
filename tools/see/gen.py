@@ -98,6 +98,13 @@ def board(S,screen=None,sets=None):
                 sq[y0:y1,x0:x1]=sq[y0:y1,x0:x1]*(1-a)+s*a
             if hm is not None: put(lo,hm,X-4,Y-4)
             put(g,al,X,Y)
+    if R()<(.3 if screen else .04):   # arrows and rings, as chess sites draw them over the board
+        lay=sq.copy(); v=U(30,200)
+        for _ in range(random.randint(1,3)):
+            p0,p1=[(int((random.randrange(8)+.5)*S),int((random.randrange(8)+.5)*S)) for _ in range(2)]
+            if p0!=p1: cv2.arrowedLine(lay,p0,p1,v,max(2,int(S*U(.08,.3))),cv2.LINE_AA,0,min(.4,S*.45/max(1,math.hypot(p1[0]-p0[0],p1[1]-p0[1]))))
+        if R()<.3: cv2.circle(lay,(int((random.randrange(8)+.5)*S),int((random.randrange(8)+.5)*S)),int(S*.44),v,max(1,int(S*.08)),cv2.LINE_AA)
+        k=U(.4,.95); sq=sq*(1-k)+lay*k
     M=int(S*1.6); N=8*S; paper=lo if not screen else U(20,255); im=np.full((N+2*M,N+2*M),paper,np.float32); im[M:M+N,M:M+N]=sq
     tone=U(0,90) if paper>120 else U(170,255); br=R()
     if br<.85 and not(screen and R()<.7):
