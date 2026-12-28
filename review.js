@@ -723,8 +723,10 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
   }
 
   // White's winning chances after each move: one line, a marker on each key moment, a cursor on the current move
+  let graphWide = 0;
   function drawGraph() {
-    const r = R, el = $('rvGraph'), W = Math.max(280, el.clientWidth || 600), H = 120, n = r.fens.length - 1;
+    if (!$('rvGraph').clientWidth) { $('rvGraph').innerHTML = ''; graphWide = 0; return; }   // out of sight, so its width isn't known: it is drawn when it comes into view
+    const r = R, el = $('rvGraph'), W = Math.max(200, graphWide = el.clientWidth), H = 120, n = r.fens.length - 1;
     const x = (p) => 6 + (W - 12) * p / Math.max(1, n), y = (w) => 6 + (H - 12) * (1 - w / 100);
     let pts = '', last = 0;
     for (let p = 0; p <= n && r.ev[p]; p++) { pts += (p ? ' L' : 'M') + x(p).toFixed(1) + ',' + y(winOf(r.ev[p], 'w')).toFixed(1); last = p; }
@@ -970,7 +972,8 @@ status(say + (searched > team.length * 2 && left > 2 ? ': about ' + howLong(left
     if (to != null) { e.preventDefault(); step(to); }
   });
   let resizeTimer = null;
-  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (R && !R.alone) drawGraph(); }, 150); });
+  const fits = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (R && !R.alone && $('rvGraph').clientWidth && $('rvGraph').clientWidth !== graphWide) drawGraph(); }, 60); };   // another width, or in view again: after settings, another tab, a turned phone
+  if (window.ResizeObserver) new ResizeObserver(fits).observe($('rvGraph')); else window.addEventListener('resize', fits);
 
   // the picker of loaded games, refreshed whenever the games change or the tab opens
   async function fillPick(known) {

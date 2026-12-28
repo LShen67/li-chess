@@ -1,0 +1,16 @@
+name: Safari's engine
+# The browser tests once more in WebKit. Started by hand from the Actions tab, or by pushing a branch called check-...
+on:
+  workflow_dispatch:
+  push:
+    branches: ['check-*']
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p ~/pw && cd ~/pw && npm init -y >/dev/null && npm i playwright@1.63.0 >/dev/null && npx playwright install --with-deps webkit >/dev/null
+      - run: NODE_PATH=~/pw/node_modules BROWSER=webkit node tests/app.test.cjs

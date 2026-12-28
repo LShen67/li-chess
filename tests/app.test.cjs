@@ -345,9 +345,16 @@ const tests = {
     const tab = await at({ width: 820, height: 1180 }), side = await at({ width: 844, height: 390 });
     check('a tablet shows a large board, and pieces to choose that a finger can hit', tab.rv.w >= 600 && !tab.rv.wide && tab.key >= 34, JSON.stringify(tab)); check('on a phone on its side the whole board fits under the tabs', side.rv.h > 250 && side.rv.h + side.rv.tabs + 30 <= 392 && !side.rv.wide, JSON.stringify(side));
   },
+  async 'the graph of a game, and the settings'({ br, url, w }) {
+    w.cc.kid = [H.cc('Kid', Date.now() - D, { n: 40 })]; const { page } = await H.phone(br, w); await H.setLs(page, kid()); await page.goto(url); await look(page); await page.click('[data-tab=review]'); await page.waitForSelector('.rv-chip'); await page.click('.rv-chip'); await page.waitForSelector('#rvGraph svg');
+    const wide = () => page.evaluate(() => ({ graph: document.querySelector('#rvGraph svg') ? document.querySelector('#rvGraph svg').getBoundingClientRect().width : 0, room: document.getElementById('rvGraph').clientWidth, page: document.documentElement.scrollWidth, screen: innerWidth }));
+    await page.click('#gear'); await page.setViewportSize({ width: 390, height: 844 }); await H.sleep(400); await page.click('#rvBoard [data-sq=e2]', { timeout: 300 }).catch(() => {}); await page.keyboard.press('ArrowRight'); await H.sleep(200); await page.click('#setDone'); await H.sleep(400); const a = await wide();
+    check('drawn behind the settings, the graph still fits', a.graph > 200 && a.graph <= a.room && a.page <= a.screen, JSON.stringify(a));
+    await page.setViewportSize({ width: 740, height: 900 }); await H.sleep(400); const b = await wide(); check('and it follows the width of the screen', b.graph === b.room && b.graph > a.graph, JSON.stringify(b));
+  },
 };
 (async () => {
-  await H.load(); const br = await H.chromium.launch(), todo = Object.entries(tests).filter(([n]) => !only || n.includes(only));
+  await H.load(); const br = await H.chromium.launch(), safari = process.env.BROWSER === 'webkit', todo = Object.entries(tests).filter(([n]) => (!only || n.includes(only)) && !(safari && /^(storage cleared by the browser|an engine that never starts)$/.test(n)));   // those two need tools that only Chromium has, or a stored engine, which WebKit's private windows forget
   const next = async () => { for (let t; (t = todo.shift());) {
     const { s, st, url } = await H.serve(), w = H.world(); w.cc.kid = [];
     try { await t[1]({ br, url, st, w, now: Date.now() }); } catch (e) { check(t[0] + ' came to a stop: ' + e.message.split('\n')[0], false); }

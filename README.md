@@ -75,4 +75,4 @@ A puzzle from paper (`scan.js`, on the Review tab): a photo or screenshot of a p
 
 ## Tests
 
-`node --test tests/rules.test.mjs` checks the rules (labels, merging, streaks, pasted games). `node tests/app.test.cjs` opens the app in a browser with made-up players and stand-ins for Lichess, Chess.com and GitHub, so nothing real is asked (needs Playwright with Chromium).
+`node --test tests/rules.test.mjs` checks the rules (labels, merging, streaks, pasted games). `node tests/app.test.cjs` opens the app in a browser with made-up players and stand-ins for Lichess, Chess.com and GitHub, so nothing real is asked (needs Playwright with Chromium). The workflow "Safari's engine" runs the same tests in WebKit, which every browser on an iPad uses; it is started by hand.
