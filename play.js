@@ -3,7 +3,7 @@
 import { Chess } from './vendor/chess.js';
 
 // now(): the position on the board, or null when nothing may be moved. onMove(move): from chess.js; a pawn that gets to the end
-// asks first what it becomes. Call the function it returns after each drawing of the board.
+// asks first what it becomes. Call the function it returns after each drawing of the board; its close() takes that question away.
 export function playable(el, now, onMove) {
   let sel = null, targets = {}, drag = null, fen = null, ask = null;
   const at = (sq) => el.querySelector('[data-sq="' + sq + '"]'), under = (e) => { const x = document.elementFromPoint(e.clientX, e.clientY), b = x && el.contains(x) && x.closest('[data-sq]'); return b ? b.getAttribute('data-sq') : null; };
@@ -64,10 +64,12 @@ export function playable(el, now, onMove) {
   });
   el.addEventListener('pointercancel', () => { if (drag) { drop(); pick(null); } });
   el.addEventListener('click', (e) => { const b = e.detail === 0 && fen && e.target.closest('[data-sq]'); if (b) tap(b.getAttribute('data-sq')); });   // from the keyboard
-  return function drawn() {
+  function drawn() {
     const f = now();
     if (f !== fen) { shut(); drop(); fen = f; sel = null; targets = {}; }   // a piece on its way goes back: the board may not have been drawn anew
     for (const b of el.querySelectorAll('[data-sq]')) b.classList.toggle('mv', own(b.getAttribute('data-sq')));
     mark();
-  };
+  }
+  drawn.close = shut;
+  return drawn;
 }

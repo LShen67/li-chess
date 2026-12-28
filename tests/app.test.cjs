@@ -329,10 +329,21 @@ const tests = {
     check('a pawn at the end: the player is asked', (await page.locator('.promo [data-p]').count()) === 4 && !(await page.evaluate(() => chessCoachDebug.tried()))); await page.click('.promo [data-p=n]');
     const T = await page.evaluate(() => chessCoachDebug.tried().played[0].san); check('and it becomes a knight', T === 'a8=N' && (await page.locator('.promo').count()) === 0, T);
     await page.click('[data-act2=leave]'); await page.click('#rvBoard [data-sq=a7]'); await page.click('#rvBoard [data-sq=a8]'); await page.click('.promo-no'); check('or changes their mind', (await page.locator('.promo').count()) === 0 && !(await page.evaluate(() => chessCoachDebug.tried())));
+    await page.click('#rvBoard [data-sq=a7]'); await page.click('#rvBoard [data-sq=a8]'); await page.click('#scBack'); await page.click('[data-sc=go]'); check('the question is gone when the position is opened again', (await page.locator('.promo').count()) === 0);
     const judged = () => page.waitForFunction(() => { const t = chessCoachDebug.tried(); return t && t.cls[t.ply - 1] && !t.busy && !t.note; }, null, { timeout: 15000 }).catch(() => {});
     await page.click('#rvBoard [data-sq=a1]'); await page.click('#rvBoard [data-sq=b2]'); await judged(); const his = await page.isEnabled('[data-act2=reply]'); await page.click('[data-act2=reply]'); await judged();
     check('without arrows the engine plays the other side only', his && !(await page.isEnabled('[data-act2=reply]')) && (await page.textContent('[data-act2=reply]')) === 'Your move', await page.textContent('#rvTry'));
     await page.click('#rvCtl [data-act=arrow]'); check('with arrows it plays either', await page.isEnabled('[data-act2=reply]') && (await page.textContent('[data-act2=reply]')) === 'Play best reply');
+  },
+  async 'boards on a tablet, and on a phone on its side'({ br, url, w }) {
+    for (let k = 1; k < 5; k++) w.cc.kid.push(H.cc('Kid', Date.now() - k * D, { n: 40, res: 'resigned' }));
+    const at = async (viewport) => {
+      const { page } = await H.phone(br, w, '', { ctx: { viewport } }); await H.setLs(page, kid()); await page.goto(url); await look(page); await page.click('[data-tab=review]'); await page.waitForSelector('.rv-chip', { timeout: 15000 }); await page.click('.rv-chip'); await page.waitForSelector('#rvBoard [data-sq]');
+      const size = (id) => page.evaluate((id) => { const b = document.getElementById(id).getBoundingClientRect(), t = document.querySelector('.tabs').getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), wide: document.documentElement.scrollWidth > innerWidth, tabs: Math.round(t.height) }; }, id), rv = await size('rvBoard');
+      await page.setInputFiles('input[data-scan]:not([capture])', { name: 'a.png', mimeType: 'image/png', buffer: await H.paper(page, '4k3/pp6/8/3n4/8/8/PP3R2/4K3', {}) }); await page.waitForSelector('#scBoard', { timeout: 60000 }); const key = await page.evaluate(() => Math.round(document.querySelector('#scPal button').getBoundingClientRect().width)); await page.context().close(); return { rv, key };
+    };
+    const tab = await at({ width: 820, height: 1180 }), side = await at({ width: 844, height: 390 });
+    check('a tablet shows a large board, and pieces to choose that a finger can hit', tab.rv.w >= 600 && !tab.rv.wide && tab.key >= 34, JSON.stringify(tab)); check('on a phone on its side the whole board fits under the tabs', side.rv.h > 250 && side.rv.h + side.rv.tabs + 30 <= 392 && !side.rv.wide, JSON.stringify(side));
   },
 };
 (async () => {
