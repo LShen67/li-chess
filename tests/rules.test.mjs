@@ -131,3 +131,14 @@ test('the circle beside a diagram: open or filled, by the first or last row; a h
   };
   assert.equal(at(7, false), 'w'); assert.equal(at(0, true), 'b'); assert.equal(at(3.5, true), null);
 });
+
+test('two puzzles to a monster: the limit, and what two devices make of it', async () => {
+  const { limitOf, makeGuard, caughtOne, closed } = await import('../limit.js'), { mergeProgress } = await import('../sync.js');
+  assert.deepEqual([5, 8, 10, 15, 20].map((limit) => limitOf({ limit })), [4, 6, 8, 11, 15]);   // limits from before
+  const guard = await makeGuard('abcd', 6); assert.equal(limitOf(guard), 6);
+  let run = null; for (let i = 0; i < 7; i++) { assert.equal(closed(guard, run), false); run = caughtOne({ ...guard, limit: limitOf(guard) + 1 }, run); } assert.equal(closed(guard, run), true);
+  const one = { fen: 'x', stars: 3, at: 5, seen: 5, lvl: 0, due: 9 }, p = (m) => ({ monsters: m });
+  // A monster on one device, only the second puzzle of another one on the other: it stays a monster, whoever merges
+  for (const [a, b] of [[one, { ...one, part: 'z:1' }], [{ ...one, part: 'z:1' }, one]]) assert.equal('part' in mergeProgress(p({ 'g:3': a }), p({ 'g:3': b })).monsters['g:3'], false);
+  assert.equal(mergeProgress(p({ 'g:3': { ...one, part: 'z:1' } }), p({})).monsters['g:3'].part, 'z:1');
+});

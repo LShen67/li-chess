@@ -3,7 +3,7 @@
 import { Chess } from './vendor/chess.js';
 import { initReview, accBand, BANDS, SMART } from './review.js';
 import { initScan } from './scan.js';
-import { initHunt } from './hunt.js';
+import { initHunt, worth } from './hunt.js';
 import { trendCard, pickFocus, weekOf } from './trends.js';
 import { coachPage, catchCard } from './coach.js';
 import { dangerOf, dangerId, plyOf, trickOf } from './danger.js';
@@ -12,7 +12,7 @@ import { versusCard } from './versus.js';
 import { momentsOf, momentsCard } from './moments.js';
 import { videoOf, titleOf, listOf, videoCard, videoPage } from './videos.js';
 import { dayKey, daysOf, walk, streakStrip, streakPage, wakeNote, eventsOf, together, RULES } from './streak.js';
-import { makeGuard, matches, closed, soFar, caughtOne, opened, bonus, gameFirst, asleep } from './limit.js';
+import { makeGuard, matches, limitOf, closed, soFar, caughtOne, opened, bonus, gameFirst, asleep } from './limit.js';
 import { TARGETS, VERSION, aim, targetOf } from './targets.js';
 import { led, takesBack } from './tactics.js';
 import { strength, KEEP, reviewDay } from './pace.js';
@@ -43,7 +43,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const day = (ms) => { const d = new Date(ms); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
 // Players: each has their own accounts, games, mistakes, puzzles and saved reviews on this device. What isn't personal
 // (engine, speed, the Lichess sign-in) is shared. The first player's things keep the names they had before there were others.
-const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'videos', 'woke', 'extra', 'checked', 'topped', 'history', 'old', 'moments', 'tab', 'sound']);
+const PERSONAL = new Set(['user', 'analysis', 'solved', 'games', 'reviews', 'monsters', 'trophies', 'focus', 'gold', 'guard', 'run', 'streak', 'videos', 'woke', 'extra', 'checked', 'topped', 'halfway', 'history', 'old', 'moments', 'tab', 'sound']);
 const people = (() => { try { const p = JSON.parse(localStorage.getItem('chesscoach.players')); if (p && p.list && p.list.length) return p; } catch (e) { /* first time */ } return { now: '', list: [{ id: '', name: 'Player 1' }] }; })();
 if (!people.list.some((p) => p.id === people.now)) people.now = people.list[0].id;
 const WHO = people.now;   // fixed until the page reopens, so nothing still being saved can land with another player
@@ -453,7 +453,7 @@ function seenMedals() {
 }
 const sleeping = () => asleep(store.get('guard', null), store.get('run', null), playedToday(), dayKey(Date.now()));   // the hunt waits for today's game
 const playedToday = () => { const k = dayKey(Date.now()); return GAMES.some((g) => dayKey(g.date) === k); };
-const guardNow = () => { const g = store.get('guard', null); return g && g.on && playedToday() ? { ...g, limit: g.limit + 1 } : g; };   // today's game earns one more monster
+const guardNow = () => { const g = store.get('guard', null); return g && g.on ? { ...g, limit: limitOf(g) + (playedToday() ? 1 : 0) } : g; };   // today's game earns one more monster
 const extraToday = () => { const g = store.get('guard', null); return !!(g && g.on && playedToday() && !closed(g, store.get('run', null))); };   // nothing to promise while the caves are closed
 async function familyStreaks() {
   const mine = streakOf(WHO, HISTORY, GAMES);
@@ -1233,7 +1233,7 @@ async function checkNew(auto) {
     left = (await unreviewed(GAMES)).length;
     const born = hunt ? hunt.hiding().filter((id) => !hid.has(id)).length : 0, some = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
     checking = null;
-    const words = [had.size && fresh ? some(fresh, 'new game') : had.size ? (problems.length ? '' : 'No new games') : many(GAMES.length), n ? n + ' reviewed' : '', born ? some(born, 'new monster') : '', left ? left + ' still to review' : ''].filter(Boolean).join(', ');
+    const words = [had.size && fresh ? some(fresh, 'new game') : had.size ? (problems.length ? '' : 'No new games') : many(GAMES.length), n ? n + ' reviewed' : '', born ? some(worth(born), 'new monster') : '', left ? left + ' still to review' : ''].filter(Boolean).join(', ');
     if (hunt && born && (fresh || n)) hunt.news(born);
     drawBar(problems.length && auto && !fresh && !n ? (mine.stop ? 'Stopped.' : $('liSign').hidden ? 'Not every site could be reached just now.' : 'Lichess wasn\'t checked: this device needs a sign-in (settings).') + (left ? ' ' + left + ' still to review.' : '') : [...problems, words].filter(Boolean).join('. ') + '.', 1);
   } catch (e) { console.error(e); checking = null; drawBar('That didn\'t work. Try again in a minute.', 0); }
@@ -1365,9 +1365,9 @@ async function checkPassword(text) {
 function drawLimit() {
   const box = $('limitCard'), g = store.get('guard', null), me = people.list.find((p) => p.id === WHO), run = store.get('run', null);
   if (!box || box.hidden || box.contains(document.activeElement)) return;   // not while a password is being typed
-  const name = esc(me ? me.name : 'This player'), pick = '<label style="min-width:150px">Close the caves after<select id="liN">' + [5, 8, 10, 15, 20].map((n) => '<option value="' + n + '"' + (n === ((g && g.limit) || 8) ? ' selected' : '') + '>' + n + ' monsters</option>').join('') + '</select></label>', field = (id, text) => '<label style="min-width:150px">' + text + '<input id="' + id + '" type="password" autocomplete="off" maxlength="40"></label>';
+  const name = esc(me ? me.name : 'This player'), pick = '<label style="min-width:150px">Close the caves after<select id="liN">' + [4, 6, 8, 10, 15].map((n) => '<option value="' + n + '"' + (n === 6 ? ' selected' : '') + '>' + n + ' monsters</option>').join('') + '</select></label>', field = (id, text) => '<label style="min-width:150px">' + text + '<input id="' + id + '" type="password" autocomplete="off" maxlength="40"></label>';
   box.innerHTML = '<h3>Hunt limit for ' + name + '</h3>' + (g && g.on
-    ? '<p style="margin:0 0 6px">On. After ' + g.limit + ' monsters in one go the caves close, and only your password opens them.' + (closed(g, run) ? ' <b>They are closed now.</b>' : '') + '</p><p style="margin:0 0 10px"><b>Today\'s game first: ' + (gameFirst(g) ? 'on' : 'off') + '.</b> ' + (gameFirst(g) ? 'Each day the caves stay shut until ' + name + ' has played a game' + (sleeping() ? '. <b>They are waiting for today\'s game now.</b>' : '.') : 'The hunt is open before the day\'s game.') + '</p><div class="row" style="align-items:flex-end">' + field('liOld', 'Your password') + (closed(g, run) || sleeping() ? '<button class="btn" type="button" data-limit="open">Open the caves' + (sleeping() ? ' for today' : '') + '</button>' : '') + '<button class="btn ghost" type="button" data-limit="first">' + (gameFirst(g) ? 'Hunt without a game first' : 'Today\'s game first') + '</button><button class="btn ghost" type="button" data-limit="off">Turn off the limit</button></div>'
+    ? '<p style="margin:0 0 6px">On. After ' + limitOf(g) + ' monsters in one go (' + (limitOf(g) + 1) + ' once today\'s game is played) the caves close, and only your password opens them. Each monster takes two puzzles.' + (closed(g, run) ? ' <b>They are closed now.</b>' : '') + '</p><p style="margin:0 0 10px"><b>Today\'s game first: ' + (gameFirst(g) ? 'on' : 'off') + '.</b> ' + (gameFirst(g) ? 'Each day the caves stay shut until ' + name + ' has played a game' + (sleeping() ? '. <b>They are waiting for today\'s game now.</b>' : '.') : 'The hunt is open before the day\'s game.') + '</p><div class="row" style="align-items:flex-end">' + field('liOld', 'Your password') + (closed(g, run) || sleeping() ? '<button class="btn" type="button" data-limit="open">Open the caves' + (sleeping() ? ' for today' : '') + '</button>' : '') + '<button class="btn ghost" type="button" data-limit="first">' + (gameFirst(g) ? 'Hunt without a game first' : 'Today\'s game first') + '</button><button class="btn ghost" type="button" data-limit="off">Turn off the limit</button></div>'
     : '<p style="margin:0 0 10px">After this many monsters in one go the caves close, until you type a password. Choose one ' + name + ' won\'t guess, and not one you use anywhere else.</p><div class="row" style="align-items:flex-end">' + pick + field('liNew', 'New password') + field('liTwo', 'Again') + '<button class="btn" type="button" data-limit="on">Turn on</button></div><label class="check" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="liFirst" checked style="width:20px;height:20px;margin:0;flex:none"> Today\'s game first: the caves stay shut each day until ' + name + ' has played a game</label>') +
     '<p class="note" id="liSay" aria-live="polite"></p>';
 }
@@ -1531,7 +1531,7 @@ function drawSync() {
   }
   const mine = people.list.find((p) => p.id === WHO), n = GAMES.length;
   const line = s.status === 'busy' ? 'Syncing…' : s.status === 'idle' ? 'Last synced ' + (s.last ? ago(s.last) : 'never') + '.' : s.words;
-  let h = '<h3>Sync devices</h3><p style="margin:0 0 10px"' + (s.status === 'trouble' ? ' class="bad"' : '') + '>' + esc(line) + (mine ? ' ' + esc(mine.name) + ' has ' + many(n) + ' and ' + Object.keys(MONSTERS).length + ' monsters here; your other devices should show the same.' : '') + '</p><div class="row"><button class="btn" type="button" data-sync="now">Sync now</button><button class="btn ghost" type="button" data-sync="add">' + (adding ? 'Hide the code' : 'Add another device') + '</button><button class="btn ghost" type="button" data-sync="off">Stop syncing here</button></div>';
+  let h = '<h3>Sync devices</h3><p style="margin:0 0 10px"' + (s.status === 'trouble' ? ' class="bad"' : '') + '>' + esc(line) + (mine ? ' ' + esc(mine.name) + ' has ' + many(n) + ' and ' + Object.values(MONSTERS).filter((m) => !m.part).length + ' monsters here; your other devices should show the same.' : '') + '</p><div class="row"><button class="btn" type="button" data-sync="now">Sync now</button><button class="btn ghost" type="button" data-sync="add">' + (adding ? 'Hide the code' : 'Add another device') + '</button><button class="btn ghost" type="button" data-sync="off">Stop syncing here</button></div>';
   if (adding) {
     const q = qrcode(0, 'M'); q.addData(joinLink()); q.make();
     h += '<div style="margin-top:14px"><p style="margin:0 0 8px">On the other device, point the camera at this code and open the link.</p><div class="qr">' + q.createSvgTag({ cellSize: 4, margin: 12, scalable: true }) + '</div><div class="row" style="margin-top:10px"><button class="btn ghost" type="button" data-sync="copy">Copy the link instead</button></div><p class="note">This code is the key to your saved progress. Only show it to your own devices, and don\'t post a picture of it.</p></div>';

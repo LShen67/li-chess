@@ -32,7 +32,9 @@ A reviewed game feeds everything else: its mistakes, puzzles and monsters come f
 
 `targets.js` says which of seven tactical targets a missed move was after: an unprotected piece, a weakly protected one, the king's danger zone, a pinned piece, forkable pieces, a royal line-up or a trapped piece. On 300 Lichess puzzles it had not been tuned on, its answer matched one of Lichess's own themes 88% of the time (forks 88%, pins 76%, skewers 96%, trapped pieces 70%, hanging pieces and mates 100%).
 
-The hunt limit (`limit.js`, off until a grown-up sets a password) closes the caves after a number of monsters in one go. Only a salted hash of the password is kept.
+A monster takes two puzzles: its own mistake and then a second one, by choice a mistake that is still waiting. Halfway is remembered on the device, so running away costs nothing. The second puzzle is kept with the monster (`part`, `mate`) and comes back with it. The three golden monsters of the week take one puzzle each, and don't count towards the limit.
+
+The hunt limit (`limit.js`, off until a grown-up sets a password) closes the caves after a number of monsters in one go. The usual number is 6, and today's game earns one more: 7 monsters, 14 puzzles. Limits set when a monster took one puzzle are made a quarter smaller (`limitOf`). Only a salted hash of the password is kept.
 
 Everyday use is one button, Check new games (`checkNew` in `app.js`): it fetches what was played since last time and gives the latest games a smart review. The app also does this by itself on opening, at most every half hour and for up to three games. Four tabs: Report, Practise (puzzles by target), Review and Hunt; everything else is behind the settings button. In the hunt a player can also catch the monsters in another player's games.
 

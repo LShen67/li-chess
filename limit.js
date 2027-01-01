@@ -8,9 +8,12 @@ async function hash(password, salt) {
 }
 export async function makeGuard(password, limit, first = true) {   // first: the day's game comes before the hunt
   const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-  return { on: true, limit, first, salt, hash: await hash(password, salt), at: Date.now() };
+  return { on: true, limit, two: true, first, salt, hash: await hash(password, salt), at: Date.now() };
 }
 export const matches = async (guard, password) => (await hash(password, guard.salt)) === guard.hash;
+
+// A monster takes two puzzles now. A limit set when it took one is made a quarter smaller: 8 becomes 6, which is more puzzles all the same.
+export const limitOf = (guard) => (guard.two ? guard.limit : Math.round(guard.limit * 0.75));
 
 // Today's game first: with the limit on, the caves stay shut each day until a game has been played, unless a grown-up has
 // opened them for that day (run.free is the day). A guard made before this existed has it on.

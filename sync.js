@@ -10,7 +10,7 @@ import { mergeVideos } from './videos.js';
 const API = 'https://api.github.com/repos/LShen67/li-chess-data/contents/';
 // Raise this when what is saved gains something new. A device that finds a higher number in the shared files is running an
 // older page: it reloads itself before saving anything, so it can't leave out what it doesn't know about.
-export const APP = 15;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it; 7: tournament games; 8: when mistakes happen, in each game's record; 9: one game a day; 10: its medals only from the day they were first seen; 11: medals for being brave, kept with the days; 12: today's game before the hunt;  13: lessons to watch; 14: up to 400 reviews a player, where an older page would cut them back to 100; 15: and those of the newest games, where an older page would keep the latest reviewed
+export const APP = 16;   // 2: reviews in a file for each month; 3: golden caves; 4: at least fifty games; 5: better targets, and what was given away; 6: and the reply to it; 7: tournament games; 8: when mistakes happen, in each game's record; 9: one game a day; 10: its medals only from the day they were first seen; 11: medals for being brave, kept with the days; 12: today's game before the hunt;  13: lessons to watch; 14: up to 400 reviews a player, where an older page would cut them back to 100; 15: and those of the newest games, where an older page would keep the latest reviewed; 16: two puzzles to a monster, where an older page would show the second one as a monster of its own
 export const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'Li Chess sync', description: 'Lets Li Chess share progress between our devices', target_name: 'LShen67', expires_in: '366', contents: 'write' });
 
 /* ----- merging: the same answer whichever device does it ----- */
@@ -27,7 +27,8 @@ const first = (a, b) => (stable(a) >= stable(b) ? a : b);
 function oneMonster(x, y) {
   const split = ({ stars, at, seen, lvl, due, ...core }) => core, turn = (m) => [m.seen || 0, m.lvl || 0, m.due || 0];
   const p = turn(x), q = turn(y), i = [0, 1, 2].find((k) => p[k] !== q[k]), t = i == null || p[i] > q[i] ? p : q;
-  return { ...first(split(x), split(y)), stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15), ...(t[0] ? { seen: t[0], lvl: t[1], due: t[2] } : {}) };
+  const core = !x.part !== !y.part ? split(x.part ? y : x) : first(split(x), split(y));   // a monster here, only the second puzzle of one there: it stays a monster
+  return { ...core, stars: Math.max(x.stars || 0, y.stars || 0), at: Math.min(x.at || 8e15, y.at || 8e15), ...(t[0] ? { seen: t[0], lvl: t[1], due: t[2] } : {}) };
 }
 const replies = (a) => (a.mistakes || []).filter((m) => m.r).length;
 const KNOWN = ['user', 'solved', 'analysis', 'monsters', 'trophies', 'guard', 'run', 'focus', 'gold', 'streak', 'videos'];

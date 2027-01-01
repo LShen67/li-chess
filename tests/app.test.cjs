@@ -113,6 +113,28 @@ const tests = {
     page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Zed' : undefined)); await page.evaluate(() => { document.querySelector('[data-tab=report]').click(); document.getElementById('gear').click(); }); await page.evaluate(() => document.querySelector('[data-do=add]').click()); await H.sleep(1500); await H.idle(page);
     check('a new player starts with the same limit', await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('chesscoach.players')); return p.list.length === 3 && JSON.parse(localStorage.getItem('chesscoach.guard@' + p.now)).on; }));
   },
+  async 'two puzzles to a monster'({ br, url, w, now }) {
+    w.cc.kid = Array.from({ length: 12 }, (_, i) => H.cc('Kid', now - (i ? i * D : 6e4), { n: 40 })); const { page } = await H.phone(br, w);
+    await H.setLs(page, kid({ guard: { on: true, limit: 8, first: false, salt: 'a', hash: 'b', at: 1 }, sound: false })); await page.goto(url); await look(page);
+    const get = (k) => page.evaluate((k) => JSON.parse(localStorage.getItem('chesscoach.' + k) || '{}'), k), monsters = async () => Object.values(await get('monsters')).filter((x) => !x.part).length, now2 = () => page.evaluate(() => window.huntNow());
+    const caves = async () => { await page.evaluate(() => { document.querySelector('[data-tab=hunt]').click(); const b = document.querySelector('#huntOut [data-hunt=cave]'); if (b) b.click(); const p = document.querySelector('[data-hunt=plain]'); if (p) p.click(); }); await H.sleep(150); };
+    const left = async () => +(/(\d+) more before bedtime/.exec(await page.textContent('#huntOut')) || [])[1];
+    // Plays the right moves until this puzzle is over: a trickster or a big monster takes more than one
+    const solve = async () => { const ready = () => page.waitForFunction(() => window.huntNow() && !window.huntNow().wait, null, { timeout: 12000 }); await ready(); const f = await now2();
+      for (let g = f, k = 0; k < 4; k++) { await page.click('#huntBoard [data-sq="' + g.best.slice(0, 2) + '"]'); await page.click('#huntBoard [data-sq="' + g.best.slice(2, 4) + '"]'); await page.waitForFunction(([id]) => document.querySelector('.h-win') || !window.huntNow().wait || (JSON.parse(localStorage.getItem('chesscoach.halfway') || '{}')[id] && /One down/.test(document.getElementById('huntSay').textContent)), [f.monster], { timeout: 12000 }); g = await now2(); if (g.wait || g.puzzle !== f.puzzle || await page.locator('.h-win').count()) break; } return f; };
+    await caves(); check('a limit of 8 from before is 6 now, and 1 more for today\'s game', await left() === 7, await left());
+    check('a cave says two puzzles', /2 puzzles/.test(await page.textContent('.h-cave')));
+    await page.click('.h-cave'); const a = await solve(), id = a.monster;
+    check('one right is halfway, and no monster yet', await monsters() === 0 && !!(await get('halfway'))[id] && !!(await get('solved'))[id], JSON.stringify(await get('halfway')));
+    await caves(); check('running away keeps it, and uses nothing up', /1 more puzzle/.test(await page.textContent('.h-cave')) && await left() === 7);
+    await page.click('.h-cave'); const b = await solve(); check('it goes on with another puzzle for the same monster', b.monster === id && b.puzzle !== id, b.puzzle);
+    await page.waitForSelector('.h-win'); const m = await get('monsters');
+    check('two right make one monster', await monsters() === 1 && m[b.puzzle].part === id && m[id].mate === b.puzzle && !(await get('halfway'))[id], Object.keys(m).join());
+    await caves(); check('and one is used up', await left() === 6, await left()); await page.click('[data-hunt=album]'); check('one monster in the album', await page.locator('.h-pet[data-pick]').count() === 1); await caves();
+    let puzzles = 2; for (let k = 0; k < 6; k++) { await page.click('.h-cave'); const one = await solve(); await page.waitForFunction((was) => window.huntNow().puzzle !== was, one.puzzle, { timeout: 9000 }); await solve(); puzzles += 2; await page.waitForSelector('.h-win'); if (k < 5) await caves(); }
+    check('after 7 monsters and 14 puzzles the caves close', puzzles === 14 && /last one for now/.test(await page.textContent('.h-win')) && await monsters() === 7, await monsters()); await caves();
+    check('and say so', /gone to bed/.test(await page.textContent('#huntOut'))); check('no errors', !page.errs.length, page.errs.join());
+  },
   async 'judging moves'({ br, w, now }) {
     const { s, st, url } = await H.serve({ real: true }), { page } = await H.phone(br, w); await page.goto(url); await H.idle(page);
     const judge = (fen, best, uci, more) => page.evaluate(async ([fen, best, uci, more]) => { const { Chess } = await import('./vendor/chess.js'), c = new Chess(fen), side = fen.split(' ')[1] === 'w' ? 'white' : 'black'; c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4) }); return Promise.race([chessCoachDebug.judge({ fen, best, ...more }, side, c.fen()), new Promise((ok) => setTimeout(() => ok({ ok: 'no answer' }), 15000))]); }, [fen, best, uci, more]);
